@@ -9,6 +9,7 @@
     "enable-global-errors": true,
     "enable-automatic-command-helper": false,
     "development-mode": true,
-    "enable-multiple-bots": false
+    "enable-multiple-bots": false,
+    "slash-commands-sync-on-startup": true
   }
 }

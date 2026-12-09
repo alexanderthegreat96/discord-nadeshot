@@ -22,12 +22,17 @@ tprint("Nadeshot v2.1")
 # Initialize the bot system
 system = Bot()
 
-# Load and register traditional (non-slash) commands
+# Load and register prefix commands (!, ., ?, >, /).
+# Leaf commands can opt out with "prefixCommand": false; that is enforced
+# inside the shared execution pipeline.
 commands = system.parsed_command_list()
 if commands:
-    for command_name, command_data in commands.items():
-        if not command_data.get("slashCommand", False):
-            system.add_commands(command_name)
+    for command_name in commands:
+        system.add_commands(command_name)
+
+# Register slash commands for every command flagged with "slashCommand": true.
+# They run through the same pipeline (middlewares, authorization, cooldowns).
+system.add_slash_commands()
 
 # Load and register background tasks
 tasks = system.task_list()

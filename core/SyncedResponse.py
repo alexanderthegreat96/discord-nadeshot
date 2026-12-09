@@ -82,12 +82,21 @@ class SyncedResponse:
                 # Process content from the queue
                 next_content = await queue.get()
                 try:
+                    # Slash command contexts answer through the interaction
+                    # (followup messages); prefix contexts post to the channel.
+                    send = (
+                        self.ctx.send
+                        if isinstance(
+                            getattr(self.ctx, "interaction", None), discord.Interaction
+                        )
+                        else self.ctx.channel.send
+                    )
                     if isinstance(next_content, discord.Embed):
-                        await self.ctx.channel.send(embed=next_content)
+                        await send(embed=next_content)
                     elif isinstance(next_content, str):
-                        await self.ctx.channel.send(next_content)
+                        await send(next_content)
                     else:
-                        await self.ctx.channel.send("```No valid content provided.```")
+                        await send("```No valid content provided.```")
                 finally:
                     queue.task_done()
 

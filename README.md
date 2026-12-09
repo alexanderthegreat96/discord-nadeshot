@@ -10,7 +10,7 @@
 - **Advanced Command Handling**: Includes support for typed arguments and structured command parsing
 - **Middleware Integration**: Middleware support for adding pre/post-execution logic to commands and tasks
 - **Authorization System**: Fine-grained authorization control over who can run specific commands
-- **Programmatic Control**: No slash-commands by default—everything is handled programmatically, giving you full control
+- **Programmatic Control**: Prefix commands by default; opt any command into Discord slash commands per command, with the same middlewares, authorization and cooldowns
 - **Multi-Bot Support**: Deploy multiple bot variants in the same environment without conflicts
 - **Task Scheduling**: Built-in task scheduling system with configurable intervals
 - **CLI Generators**: Built-in tools for scaffolding commands, tasks, and middlewares
@@ -403,6 +403,50 @@ This is found in `config/tasks.json`:
   }
 }
 ```
+
+### Slash Commands
+
+Any command can also be exposed as a Discord slash command by setting `"slashCommand": true`. The slash command is only a second entry point: every invocation is turned back into the same input a prefix user would type (`/firewall revoke-all server 12`) and runs through the **same pipeline**. That covers global and per-command middlewares, `authorization` classes, argument validation, cooldowns (one bucket shared by prefix and slash), command logging, error handling and the multi-bot variant check.
+
+```json
+{
+  "commands": {
+    "firewall": {
+      "authorization": ["admin"],
+      "middlewares": ["before_permission_check"],
+      "description": "Firewall tools",
+      "slashGuildOnly": true,
+      "slashDefaultPermissions": ["manage_guild"],
+      "commands": {
+        "RevokeAll": {
+          "syntax": "/firewall revoke-all",
+          "slashCommand": true,
+          "prefixCommand": false,
+          "...": "..."
+        }
+      }
+    }
+  }
+}
+```
+
+| Key | Where | Meaning |
+|-----|-------|---------|
+| `slashCommand` | command | `true` registers `/firewall revoke-all`. The words in `syntax` become the slash command path (1–3 words). |
+| `prefixCommand` | command | `false` disables the `!firewall revoke-all` form (default `true`). |
+| `slashGuildOnly` | top-level entry | Hide the slash command in DMs (default `true`). |
+| `slashDefaultPermissions` | top-level entry | Discord permission names (e.g. `manage_guild`). Discord only shows the command to members with them. |
+| `description` | top-level entry | Description of the slash group in Discord. |
+
+Arguments become typed slash options: `integer`, `float` and `boolean` map to the matching option type, `array` with `accepts` becomes a choice list, `string` keeps `minLength`/`maxLength`, and arguments with `"hasValue": false` become true/false flags. Option values are reduced to a single token (spaces become `_`, like the `[some value]` syntax for prefix commands), so a value can never inject extra arguments.
+
+**Security notes**
+
+- `slashDefaultPermissions` is a convenience, not a security boundary: server admins can change it under *Server Settings → Integrations*. Keep the real checks in `authorization/*.py`.
+- Cooldown, validation, authorization and middleware denials are sent as ephemeral messages (only the invoker sees them).
+- Discord needs an answer within 3 seconds. Before middlewares and authorization run first; if none of them replied, the bot acknowledges with an ephemeral "Running…" message just before the command class runs, so keep before middlewares fast. Command output (`SyncedResponse`, `ctx.send`) is sent as normal public followup messages.
+
+**Syncing.** Slash commands are pushed to Discord on startup (`"slash-commands-sync-on-startup": true` in `config/bot.json`). Global syncs can take a while to appear; for development set `SLASH_COMMANDS_GUILD_ID` in `.env` to sync instantly to one server. Discord limits: 100 root commands, 25 subcommands per group, 25 options per command; invalid entries are skipped and logged at startup.
 
 ---
 

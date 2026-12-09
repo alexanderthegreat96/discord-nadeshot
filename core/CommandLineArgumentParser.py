@@ -482,6 +482,7 @@ class CommandLineArgumentParser:
         has_value = command_data.get("hasValue", False)
         arguments = command_data.get("arguments", {})
         is_slash = command_data.get("slashCommand", False)
+        is_prefix = command_data.get("prefixCommand", True)
         middlewares = command_data.get("middlewares", [])
 
         path_explode = file_path.split("/")
@@ -507,6 +508,7 @@ class CommandLineArgumentParser:
                 "hasValue": has_value,
                 "middlewares": middlewares,
                 "slashCommand": is_slash,
+                "prefixCommand": is_prefix,
             }
         else:
             return {
@@ -522,6 +524,7 @@ class CommandLineArgumentParser:
                 "hasValue": has_value,
                 "middlewares": middlewares,
                 "slashCommand": is_slash,
+                "prefixCommand": is_prefix,
             }
 
     def pull_commands_in_same_array(

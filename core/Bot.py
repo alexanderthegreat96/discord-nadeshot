@@ -9,7 +9,7 @@ import re
 import traceback
 import types
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from os import path
@@ -39,6 +39,7 @@ from core.CooldownImmune import CooldownImmune
 from utils.discord_user import DiscordUser
 from core.ErrorHandler import ErrorHandler
 from core.CommandLogger import CommandLogger
+from core.SlashCommandBuilder import SlashCommandBuilder
 from discord.ext.commands.errors import UnexpectedQuoteError
 
 
@@ -105,6 +106,16 @@ class Bot:
         self.channel_queues: defaultdict[
             int, asyncio.Queue[Callable[[], Coroutine[None, None, None]]]
         ] = defaultdict(asyncio.Queue)
+
+        # One cooldown bucket per top-level command, shared by the prefix and
+        # slash entry points so users can't alternate between them to bypass it.
+        self._cooldowns: Dict[str, commands.CooldownMapping] = {}
+
+        # Global event handlers are registered once, not once per command.
+        self._events_registered: bool = False
+
+        # Slash commands are synced to Discord once the client has logged in.
+        self.bot.setup_hook = self._setup_hook
 
         @self.bot.event
         async def on_ready():
@@ -335,7 +346,14 @@ class Bot:
         parts = re.split(r"[-_.]", input_string)
         return "".join(part.capitalize() for part in parts)
 
-    async def reply_with(self, ctx: commands.Context, content: any):
+    @staticmethod
+    def is_slash_context(ctx: commands.Context) -> bool:
+        """True when the context was built from a slash command interaction."""
+        return isinstance(getattr(ctx, "interaction", None), discord.Interaction)
+
+    async def reply_with(
+        self, ctx: commands.Context, content: any, ephemeral: bool = False
+    ):
         """
         Sends a reply to the current context channel based on the type of content provided.
 
@@ -343,13 +361,21 @@ class Bot:
                         - discord.Embed: to send an embed message.
                         - str: to send a plain text message.
                         - any other type: to send a default fallback message.
+        :param ephemeral: For slash commands, only the invoker sees the reply.
+                          Ignored for prefix commands.
         """
         if isinstance(content, discord.Embed):
-            await ctx.channel.send(embed=content)
+            kwargs = {"embed": content}
         elif isinstance(content, str):
-            await ctx.channel.send(content)
+            kwargs = {"content": content}
         else:
-            await ctx.channel.send("No valid content provided.")
+            kwargs = {"content": "No valid content provided."}
+
+        if self.is_slash_context(ctx):
+            # ctx.send answers the interaction first, then uses followups
+            await ctx.send(ephemeral=ephemeral, **kwargs)
+        else:
+            await ctx.channel.send(**kwargs)
 
     async def process_queue(
         self, channel_id: int, task: Callable[[], Coroutine[None, None, None]]
@@ -820,31 +846,494 @@ class Bot:
 
     def add_commands(self, command_name: str = "dth") -> None:
         """
-        Dynamically registers a command and sets up event listeners
-        for common Discord bot events.
+        Registers a top-level prefix command. The command body is the shared
+        `execute_command` pipeline, which slash commands also use.
 
         Args:
             command_name (str, optional):
                 The primary command name. Defaults to "dth".
         """
         self.logging.success(f"Hooked Command: {command_name}")
+        self._register_events()
 
-        @self.bot.before_invoke
-        async def reset_cooldown(ctx):
-            """
-            If a user is marked as immune from cooldown (via
-            `CooldownImmune`), reset their command cooldown timer.
-            """
-            if self.config.get("enable-reset-cooldowns"):
-                user_info = DiscordUser(ctx)
-                immune = CooldownImmune(ctx, user_info.user_id)
-                if immune.main():
-                    return ctx.command.reset_cooldown(ctx)
+        command_list = self.parsed_command_list()
+        if command_name not in command_list:
+            self.logging.info(f"'{command_name}' not found in the commands config.")
+            return
+
+        @self.bot.command(name=command_name, pass_context=True)
+        async def item(ctx, *args):
+            """Prefix entry point for '{command_name}'."""
+            await self.execute_command(ctx, command_name, list(args))
+
+    def add_slash_commands(self) -> int:
+        """
+        Registers slash commands for every command flagged with
+        `"slashCommand": true` in config/commands.json. They are synced to
+        Discord in `_setup_hook`.
+
+        Returns:
+            int: Number of root slash commands/groups registered.
+        """
+        builder = SlashCommandBuilder(self.parsed_command_list(), self.command_prefixes)
+        roots = builder.build(self._dispatch_slash)
+
+        for error in builder.errors:
+            self.logging.error(f"Slash command skipped: {error}")
+
+        for root in roots:
+            self.bot.tree.add_command(root)
+            self.logging.success(f"Hooked Slash Command: /{root.name}")
+
+        self.bot.tree.error(self._on_app_command_error)
+        self._register_events()
+        return len(roots)
+
+    async def _dispatch_slash(
+        self,
+        interaction: discord.Interaction,
+        command_name: str,
+        root_token: str,
+        args: List[str],
+    ) -> None:
+        """
+        Slash entry point. Builds a regular commands.Context from the
+        interaction so middlewares, authorization classes and command classes
+        receive the same object type as with prefix commands.
+        """
+        ctx = await commands.Context.from_interaction(interaction)
+        try:
+            await self.execute_command(ctx, command_name, args, root_token=root_token)
+        except Exception as error:
+            await self._report_unexpected_error(ctx, error)
+
+    async def _on_app_command_error(
+        self, interaction: discord.Interaction, error: Exception
+    ) -> None:
+        """Errors raised by discord.py before our dispatcher runs (option conversion, checks...)."""
+        error_trace = "".join(
+            traceback.format_exception(type(error), error, error.__traceback__)
+        )
+        await ErrorHandler(None, str(error), error_trace, self.logging).main()
+        message = (
+            f"```{self.config.get('bot-name', 'The bot')} could not process this command.```"
+        )
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(message, ephemeral=True)
+            else:
+                await interaction.response.send_message(message, ephemeral=True)
+        except Exception as e:
+            self.logging.warning(f"Unable to report slash command error to user: {e}")
+
+    async def _setup_hook(self) -> None:
+        """
+        Runs once after login. Syncs the slash command tree to Discord.
+
+        - config "slash-commands-sync-on-startup" (default true) toggles syncing.
+        - env SLASH_COMMANDS_GUILD_ID syncs to one guild only (instant, for
+          development). Global syncs can take a while to show up in clients.
+        """
+        if not self.config.get("slash-commands-sync-on-startup", True):
+            return
+
+        guild_id = self.env.get("SLASH_COMMANDS_GUILD_ID", default="")
+        try:
+            if guild_id:
+                guild = discord.Object(id=int(guild_id))
+                self.bot.tree.copy_global_to(guild=guild)
+                synced = await self.bot.tree.sync(guild=guild)
+                self.logging.success(
+                    f"Synced {len(synced)} slash command(s) to guild {guild_id}"
+                )
+            else:
+                synced = await self.bot.tree.sync()
+                self.logging.success(f"Synced {len(synced)} global slash command(s)")
+        except Exception as e:
+            self.logging.error(f"Unable to sync slash commands: {e}")
+
+    def get_cooldown_retry_after(
+        self, ctx: commands.Context, command_name: str
+    ) -> Union[float, None]:
+        """
+        Applies the per-user cooldown for a top-level command.
+
+        The bucket is shared by the prefix and slash entry points. Users marked
+        immune by `CooldownImmune` skip it when "enable-reset-cooldowns" is on.
+
+        Returns:
+            float or None: Seconds left on the cooldown, or None if allowed.
+        """
+        if not self.config.get("enable-cooldowns", True):
+            return None
+
+        if self.config.get("enable-reset-cooldowns"):
+            user_info = DiscordUser(ctx)
+            if CooldownImmune(ctx, user_info.user_id).main():
+                return None
+
+        mapping = self._cooldowns.get(command_name)
+        if mapping is None:
+            mapping = commands.CooldownMapping(
+                commands.Cooldown(1, float(self.config.get("cooldown-duration", 5))),
+                lambda c: c.author.id,
+            )
+            self._cooldowns[command_name] = mapping
+        return mapping.update_rate_limit(ctx)
+
+    @staticmethod
+    def is_entry_point_allowed(validation: Dict[str, Any], is_slash: bool) -> bool:
+        """
+        The command config decides which entry points may run a command:
+        "slashCommand": true enables "/...", "prefixCommand": false disables "!...".
+        """
+        if is_slash:
+            return validation.get("slashCommand") in (True, "true")
+        return validation.get("prefixCommand", True) not in (False, "false")
+
+    async def execute_command(
+        self,
+        ctx: commands.Context,
+        command_name: str,
+        args: List[str],
+        root_token: Union[str, None] = None,
+    ) -> None:
+        """
+        Shared execution pipeline for prefix and slash commands.
+
+        Order: variant check -> cooldown -> global BEFORE middlewares -> help ->
+        parse/validate -> command log -> entry point check -> authorization ->
+        subcommand BEFORE middlewares -> command -> subcommand AFTER middlewares
+        -> global AFTER middlewares.
+
+        Args:
+            ctx: Prefix context, or one built with Context.from_interaction.
+            command_name: Top-level key in config/commands.json.
+            args: Tokens after the root command name.
+            root_token: Root command word to rebuild the input with. Defaults
+                to command_name.
+        """
+        is_slash = self.is_slash_context(ctx)
+        args = [str(arg).lower() for arg in args]
+        prefix = "/" if is_slash else self.get_command_prefix_from_message(ctx)
+        provided_args_str = (
+            prefix + (root_token or command_name) + " " + " ".join(args)
+        )
+
+        if is_slash:
+            # Slash contexts carry an empty synthetic message. Give loggers and
+            # middlewares the equivalent typed command instead.
+            try:
+                ctx.message.content = provided_args_str.strip()
+            except Exception:
+                pass
+
+        command_list = self.parsed_command_list()
+        command_config = command_list.get(command_name)
+        if command_config is None:
+            await self.reply_with(
+                ctx, "```This command is no longer available.```", ephemeral=True
+            )
+            return
+
+        # Multi-bot variants: prefix messages are already filtered in
+        # on_message, slash interactions never pass through it.
+        if ctx.guild and self.should_ignore_commands_from_variants(ctx.guild.id):
+            if is_slash:
+                await self.reply_with(
+                    ctx,
+                    "```This command is handled by another instance of the bot in this server.```",
+                    ephemeral=True,
+                )
+            return
+
+        retry_after = self.get_cooldown_retry_after(ctx, command_name)
+        if retry_after:
+            message = (
+                f"Your ability is on cooldown, retry in: "
+                f"<t:{int(time.time() + retry_after)}:R>"
+            )
+            if is_slash:
+                await ctx.send(message, ephemeral=True)
+            else:
+                await ctx.send(message, delete_after=retry_after)
+            return
+
+        config_middlewares = command_config.get("middlewares", [])
+        global_mw = self.organize_middlewares(config_middlewares)
+        all_mw_found = {"before": [], "after": []}
+
+        # Merge global middlewares into tracking dict
+        self.array_merge(all_mw_found, "before", global_mw["before"])
+        self.array_merge(all_mw_found, "after", global_mw["after"])
+
+        # Run BEFORE global middlewares
+        mw_status, mw_error, mw_message = self.run_middleware(
+            ctx, global_mw["before"], command_config
+        )
+
+        if not mw_status:
+            await self.reply_with(ctx, mw_error, ephemeral=True)
+            return
+
+        if mw_message:
+            await self.reply_with(ctx, mw_message)
+
+        # If user typed 'help' as argument
+        if "help" in args and self.config.get("enable-automatic-command-helper"):
+            if self.config["enable-automatic-command-helper"] is True:
+                parser = CommandLineArgumentParser()
+                helper = parser.build_command_helper()
+
+                if helper:
+                    embed = discord.Embed(
+                        title=self.config["bot-name"],
+                        description="Command line helper",
+                        color=discord.Color.blue(),
+                    )
+                    embed.set_footer(text="Powered by Nadeshot BETA")
+
+                    for h_item in helper:
+                        name = h_item["name"]
+                        command_str = h_item["command"]
+                        desc = h_item["desc"]
+                        values = desc + "\n```" + command_str + "```"
+                        embed.add_field(name=name, value=values, inline=False)
+
+                    await self.reply_with(ctx, embed)
+                return
+            else:
+                await self.reply_with(
+                    ctx,
+                    "```Automatic command helper is disabled "
+                    "due to multi-user-type permissions.\n"
+                    f"You could use [{prefix}whatever-command help]. "
+                    "That's where helpers are generally stored.```",
+                )
+                return
+
+        parser = CommandLineArgumentParser(provided_args_str)
+        validation = parser.parse()
+
+        # Global command input logger
+        # will allow effective input logging
+        command_logger: CommandLogger = CommandLogger(self.logging, ctx, validation)
+        command_logger.log()
+
+        # A command matched, but not on this entry point (prefix vs slash)
+        if "name" in validation and not self.is_entry_point_allowed(
+            validation, is_slash
+        ):
+            if is_slash:
+                notice = "This command is not available as a slash command."
+            else:
+                notice = "This command is only available as a slash command."
+            await self.reply_with(ctx, f"```{notice}```", ephemeral=True)
+            return
+
+        if not validation["status"]:
+            # Show errors with an embed
+            embed = discord.Embed(
+                title=self.config["bot-name"],
+                description="General information",
+                color=discord.Color.blue(),
+            )
+            embed.set_footer(text="Powered by Nadeshot BETA")
+
+            if "errors" in validation:
+                embed.add_field(
+                    name="Command input",
+                    value=validation["name"],
+                    inline=False,
+                )
+                embed.add_field(
+                    name="Description",
+                    value=validation["description"],
+                    inline=False,
+                )
+                embed.add_field(
+                    name="Example input",
+                    value=validation["syntax"],
+                    inline=False,
+                )
+
+                errors_agg = ""
+                for err in validation["errors"]:
+                    errors_agg += f"```{err}```"
+                embed.add_field(name="Errors", value=errors_agg, inline=False)
+
+            if "error" in validation:
+                embed.add_field(
+                    name="Error",
+                    value=validation["error"],
+                    inline=False,
+                )
+
+            await self.reply_with(ctx, embed, ephemeral=True)
+            return
+
+        # If validation passed
+        input_arguments = validation["args"]
+        authorization_list = validation["authorization"]
+        is_authorized = True
+
+        if authorization_list:
+            is_authorized = self.authorize(ctx, authorization_list)
+
+        if not is_authorized:
+            await self.reply_with(
+                ctx, "```This command requires special authorization.```", ephemeral=True
+            )
+            return
+
+        # Merge subcommand middlewares (if any) but exclude
+        # what's already run
+        sub_mw = self.organize_middlewares(validation["middlewares"])
+        before_mw = self.filter_list(sub_mw["before"], all_mw_found["before"])
+        after_mw = self.filter_list(sub_mw["after"], all_mw_found["after"])
+
+        # Run BEFORE subcommand middlewares
+        sub_mw_status, sub_mw_error, sub_mw_message = self.run_middleware(
+            ctx, before_mw, validation
+        )
+        if not sub_mw_status:
+            await self.reply_with(ctx, sub_mw_error, ephemeral=True)
+            return
+
+        if sub_mw_message:
+            await self.reply_with(ctx, sub_mw_message)
+
+        # Discord requires slash interactions to be answered within 3 seconds.
+        # Every check above is done; acknowledge (only the invoker sees it) so a
+        # slow command can't time out. Command output still goes out publicly
+        # as followup messages.
+        if is_slash and not ctx.interaction.response.is_done():
+            await ctx.interaction.response.send_message(
+                f"⏳ Running `{provided_args_str.strip()}`…", ephemeral=True
+            )
+
+        # Finally, run the actual command logic
+        try:
+            command_module = self.path_import("commands/" + validation["file"])
+            class_obj = getattr(command_module, validation["name"])
+        except Exception as e:
+            if self.config.get("development-mode"):
+                await self.reply_with(
+                    ctx,
+                    f"```Error importing class: {e}\n{traceback.format_exc()}```",
+                    ephemeral=True,
+                )
+            else:
+                error_handler = ErrorHandler(
+                    ctx, str(e), traceback.format_exc(), self.logging
+                )
+                await error_handler.main()
+                await self.reply_with(
+                    ctx, "```System Error. Contact developer```", ephemeral=True
+                )
+            return
+
+        try:
+            runner = class_obj(self.bot, ctx, args, authorization_list, input_arguments)
+            await runner.main()
+        except Exception as e:
+            if self.config.get("development-mode"):
+                await self.reply_with(
+                    ctx,
+                    f"```Error running class: {e}\n{traceback.format_exc()}```",
+                    ephemeral=True,
+                )
+            else:
+                error_handler = ErrorHandler(
+                    ctx, str(e), traceback.format_exc(), self.logging
+                )
+                await error_handler.main()
+                await self.reply_with(
+                    ctx, "```System Error. Contact developer```", ephemeral=True
+                )
+            return
+
+        # Run AFTER subcommand middlewares
+        after_status, after_error, after_message = self.run_middleware(
+            ctx, after_mw, validation
+        )
+        if not after_status:
+            await self.reply_with(ctx, after_error)
+        elif after_message:
+            await self.reply_with(ctx, after_message)
+
+        # Run AFTER global middlewares
+        global_after_status, global_after_error, global_after_msg = (
+            self.run_middleware(ctx, global_mw["after"])
+        )
+        if not global_after_status:
+            await self.reply_with(ctx, global_after_error)
+        elif global_after_msg:
+            await self.reply_with(ctx, global_after_msg)
+
+    async def _report_unexpected_error(
+        self, ctx: commands.Context, error: Exception
+    ) -> None:
+        """Logs an unexpected error and tells the user something went wrong."""
+        error_trace = "".join(
+            traceback.format_exception(type(error), error, error.__traceback__)
+        )
+        err_handler = ErrorHandler(ctx, str(error), error_trace, self.logging)
+        await err_handler.main()
+
+        bot_name = self.config.get("bot-name", "The bot")
+        fallback = (
+            f"```{bot_name} ran into a problem.\n\n"
+            "Possible causes include:\n"
+            "- Malformed input (e.g. unmatched quotes)\n"
+            "- Missing bot permissions (like sending embeds)\n"
+            "- Discord issues (latency, permissions)\n"
+            "- Invalid command structure or parsing issue\n"
+            "- System error\n\n"
+            "Please try again or contact support if the issue persists.```"
+        )
+        try:
+            permissions = (
+                ctx.channel.permissions_for(ctx.guild.me)
+                if ctx.guild
+                else discord.Permissions.all()
+            )
+
+            if permissions.embed_links or self.is_slash_context(ctx):
+                embed = discord.Embed(
+                    title="⚠️ An error occurred",
+                    description=(
+                        f"{bot_name} encountered an unexpected issue while processing your command.\n\n"
+                        "**Possible causes:**\n"
+                        "• Malformed input (e.g. unmatched quotes, smart punctuation)\n"
+                        "• Missing bot permissions (e.g. cannot send embeds or manage messages)\n"
+                        "• Discord-related issues (latency, connectivity)\n"
+                        "• Parsing errors or unsupported command format\n"
+                        "• Internal system or configuration error\n\n"
+                        "Please check your input and try again. If the issue persists, contact the developer or support team."
+                    ),
+                    color=discord.Color.red(),
+                )
+                embed.set_footer(text="Thank you for your patience.")
+                await self.reply_with(ctx, embed, ephemeral=True)
+            else:
+                await self.reply_with(ctx, fallback, ephemeral=True)
+        except Exception:
+            try:
+                await self.reply_with(ctx, fallback, ephemeral=True)
+            except Exception as e:
+                self.logging.warning(f"Unable to report error to user: {e}")
+
+    def _register_events(self) -> None:
+        """Registers the global Discord event handlers (once)."""
+        if self._events_registered:
+            return
+        self._events_registered = True
 
         @self.bot.event
         async def on_command_error(ctx, error):
             """
-            Global error handler for command execution.
+            Global error handler for prefix command execution.
             """
             if isinstance(error, commands.CommandOnCooldown):
                 seconds = error.retry_after
@@ -902,57 +1391,7 @@ class Bot:
                     )
 
             else:
-                error_trace = "".join(
-                    traceback.format_exception(type(error), error, error.__traceback__)
-                )
-                err_handler = ErrorHandler(ctx, str(error), error_trace, self.logging)
-                await err_handler.main()
-                try:
-                    permissions = (
-                        ctx.channel.permissions_for(ctx.guild.me)
-                        if ctx.guild
-                        else discord.Permissions.all()
-                    )
-
-                    if permissions.embed_links:
-                        embed = discord.Embed(
-                            title="⚠️ An error occurred",
-                            description=(
-                                f"{self.config['bot-name']} encountered an unexpected issue while processing your command.\n\n"
-                                "**Possible causes:**\n"
-                                "• Malformed input (e.g. unmatched quotes, smart punctuation)\n"
-                                "• Missing bot permissions (e.g. cannot send embeds or manage messages)\n"
-                                "• Discord-related issues (latency, connectivity)\n"
-                                "• Parsing errors or unsupported command format\n"
-                                "• Internal system or configuration error\n\n"
-                                "Please check your input and try again. If the issue persists, contact the developer or support team."
-                            ),
-                            color=discord.Color.red(),
-                        )
-                        embed.set_footer(text="Thank you for your patience.")
-                        await ctx.send(embed=embed)
-                    else:
-                        await ctx.send(
-                            f"```{self.config['bot-name']} ran into a problem.\n\n"
-                            "Possible causes include:\n"
-                            "- Malformed input (e.g. unmatched quotes)\n"
-                            "- Missing bot permissions (like sending embeds)\n"
-                            "- Discord issues (latency, permissions)\n"
-                            "- Invalid command structure or parsing issue\n"
-                            "- System error\n\n"
-                            "Please try again or contact support if the issue persists.```"
-                        )
-                except Exception:
-                    await ctx.send(
-                        f"```{self.config['bot-name']} ran into a problem.\n\n"
-                        "Possible causes include:\n"
-                        "- Malformed input (e.g. unmatched quotes)\n"
-                        "- Missing bot permissions (like sending embeds)\n"
-                        "- Discord issues (latency, permissions)\n"
-                        "- Invalid command structure or parsing issue\n"
-                        "- System error\n\n"
-                        "Please try again or contact support if the issue persists.```"
-                    )
+                await self._report_unexpected_error(ctx, error)
 
         @self.bot.event
         async def on_guild_join(guild):
@@ -1053,217 +1492,6 @@ class Bot:
                     await run.main()
 
             await self.bot.process_commands(message)
-
-        # Retrieve command detail from config
-        command_list = self.parsed_command_list()
-        if command_name not in command_list:
-            self.logging.info(f"'{command_name}' not found in the commands config.")
-            return
-
-        # Register the top-level command with potential subcommands
-        @commands.cooldown(
-            1,
-            self.config.get("cooldown-duration", 5),
-            commands.BucketType.user,
-        )
-        @self.bot.command(name=command_name, pass_context=True)
-        async def item(ctx, *args):
-            """Main command entrypoint for '{command_name}'."""
-            args = [arg.lower() for arg in args]
-            config_middlewares = command_list[command_name].get("middlewares", [])
-            global_mw = self.organize_middlewares(config_middlewares)
-            all_mw_found = {"before": [], "after": []}
-
-            # Merge global middlewares into tracking dict
-            self.array_merge(all_mw_found, "before", global_mw["before"])
-            self.array_merge(all_mw_found, "after", global_mw["after"])
-
-            # Run BEFORE global middlewares
-            mw_status, mw_error, mw_message = self.run_middleware(
-                ctx, global_mw["before"], command_list[command_name]
-            )
-
-            if not mw_status:
-                await self.reply_with(ctx, mw_error)
-                return
-
-            if mw_message:
-                await self.reply_with(ctx, mw_message)
-
-            # If user typed 'help' as argument
-            if "help" in args and self.config.get("enable-automatic-command-helper"):
-                if self.config["enable-automatic-command-helper"] is True:
-                    parser = CommandLineArgumentParser()
-                    helper = parser.build_command_helper()
-
-                    if helper:
-                        embed = discord.Embed(
-                            title=self.config["bot-name"],
-                            description="Command line helper",
-                            color=discord.Color.blue(),
-                        )
-                        embed.set_footer(text="Powered by Nadeshot BETA")
-
-                        for h_item in helper:
-                            name = h_item["name"]
-                            command_str = h_item["command"]
-                            desc = h_item["desc"]
-                            values = desc + "\n```" + command_str + "```"
-                            embed.add_field(name=name, value=values, inline=False)
-
-                        await self.reply_with(ctx, embed)
-                    return
-                else:
-                    prefix = self.get_command_prefix_from_message(ctx)
-                    await self.reply_with(
-                        ctx,
-                        "```Automatic command helper is disabled "
-                        "due to multi-user-type permissions.\n"
-                        f"You could use [{prefix}whatever-command help]. "
-                        "That's where helpers are generally stored.```",
-                    )
-                    return
-
-            # If user typed something else
-            provided_args_str = (
-                self.get_command_prefix_from_message(ctx)
-                + command_name
-                + " "
-                + " ".join(args)
-            )
-            parser = CommandLineArgumentParser(provided_args_str)
-            validation = parser.parse()
-
-            # Global command input logger
-            # will allow effective input logging
-            command_logger: CommandLogger = CommandLogger(self.logging, ctx, validation)
-            command_logger.log()
-
-            if not validation["status"]:
-                # Show errors with an embed
-                embed = discord.Embed(
-                    title=self.config["bot-name"],
-                    description="General information",
-                    color=discord.Color.blue(),
-                )
-                embed.set_footer(text="Powered by Nadeshot BETA")
-
-                if "errors" in validation:
-                    embed.add_field(
-                        name="Command input",
-                        value=validation["name"],
-                        inline=False,
-                    )
-                    embed.add_field(
-                        name="Description",
-                        value=validation["description"],
-                        inline=False,
-                    )
-                    embed.add_field(
-                        name="Example input",
-                        value=validation["syntax"],
-                        inline=False,
-                    )
-
-                    errors_agg = ""
-                    for err in validation["errors"]:
-                        errors_agg += f"```{err}```"
-                    embed.add_field(name="Errors", value=errors_agg, inline=False)
-
-                if "error" in validation:
-                    embed.add_field(
-                        name="Error",
-                        value=validation["error"],
-                        inline=False,
-                    )
-
-                await self.reply_with(ctx, embed)
-                return
-
-            # If validation passed
-            input_arguments = validation["args"]
-            authorization_list = validation["authorization"]
-            is_authorized = True
-
-            if authorization_list:
-                is_authorized = self.authorize(ctx, authorization_list)
-
-            if not is_authorized:
-                await self.reply_with(
-                    ctx, "```This command requires special authorization.```"
-                )
-                return
-
-            # Merge subcommand middlewares (if any) but exclude
-            # what's already run
-            sub_mw = self.organize_middlewares(validation["middlewares"])
-            before_mw = self.filter_list(sub_mw["before"], all_mw_found["before"])
-            after_mw = self.filter_list(sub_mw["after"], all_mw_found["after"])
-
-            # Run BEFORE subcommand middlewares
-            sub_mw_status, sub_mw_error, sub_mw_message = self.run_middleware(
-                ctx, before_mw, validation
-            )
-            if not sub_mw_status:
-                await self.reply_with(ctx, sub_mw_error)
-                return
-
-            if sub_mw_message:
-                await self.reply_with(ctx, sub_mw_message)
-
-            # Finally, run the actual command logic
-            try:
-                command_module = self.path_import("commands/" + validation["file"])
-                class_obj = getattr(command_module, validation["name"])
-            except Exception as e:
-                if self.config.get("development-mode"):
-                    await self.reply_with(
-                        ctx,
-                        f"```Error importing class: {e}\n{traceback.format_exc()}```",
-                    )
-                else:
-                    error_handler = ErrorHandler(
-                        ctx, str(e), traceback.format_exc(), self.logging
-                    )
-                    await error_handler.main()
-                    await self.reply_with(ctx, "```System Error. Contact developer```")
-                return
-
-            try:
-                runner = class_obj(
-                    self.bot, ctx, args, authorization_list, input_arguments
-                )
-                await runner.main()
-            except Exception as e:
-                if self.config.get("development-mode"):
-                    await self.reply_with(
-                        ctx, f"```Error running class: {e}\n{traceback.format_exc()}```"
-                    )
-                else:
-                    error_handler = ErrorHandler(
-                        ctx, str(e), traceback.format_exc(), self.logging
-                    )
-                    await error_handler.main()
-                    await self.reply_with(ctx, "```System Error. Contact developer```")
-                return
-
-            # Run AFTER subcommand middlewares
-            after_status, after_error, after_message = self.run_middleware(
-                ctx, after_mw, validation
-            )
-            if not after_status:
-                await self.reply_with(ctx, after_error)
-            elif after_message:
-                await self.reply_with(ctx, after_message)
-
-            # Run AFTER global middlewares
-            global_after_status, global_after_error, global_after_msg = (
-                self.run_middleware(ctx, global_mw["after"])
-            )
-            if not global_after_status:
-                await self.reply_with(ctx, global_after_error)
-            elif global_after_msg:
-                await self.reply_with(ctx, global_after_msg)
 
     # --------------------------------------------------------------------------
     # Main Bot Runner
