@@ -16,6 +16,19 @@ Config keys read by this builder (all optional unless stated):
         "slashCommand": true          -> expose this command as a slash command
         "prefixCommand": false        -> (enforced in Bot) disable the prefix form
         "arguments": {...}            -> become typed slash options
+        "slashValue": {"name": "target", "description": "...", "required": true}
+                                      -> a positional value typed straight after
+                                         the command words, e.g. "/dth kill bob"
+                                         (commands read it as input_arguments["kill"]).
+                                         A list declares several positional values in
+                                         order; "accepts" turns one into a choice list;
+                                         "type": "channel" shows a #channel picker and
+                                         passes the channel's numeric ID.
+        "slashArguments": {...}       -> extra slash-only options, same format as
+                                         "arguments". They are typed into the command
+                                         line but NOT declared to the parser, so they
+                                         behave exactly like a prefix user typing an
+                                         undeclared key (e.g. "--use-ai").
 
     Root entry (top-level command or group), Discord-side restrictions:
         "slashGuildOnly": true        -> hide in DMs (default: true)
@@ -54,24 +67,29 @@ SlashDispatcher = Callable[[discord.Interaction, str, str, List[str]], Awaitable
 
 @dataclass
 class SlashOption:
-    arg_key: str  # original key in config (what the parser expects)
+    arg_key: str  # original key in config (what the parser expects); "" for the positional value
     name: str  # name shown in Discord
     py_name: str  # python-safe parameter name used in the callback
-    kind: str  # flag | string | integer | float | boolean | choice
+    kind: str  # flag | string | integer | float | boolean | choice | positional
     required: bool
     description: str
     min_length: Optional[int] = None
     max_length: Optional[int] = None
     choices: List[str] = field(default_factory=list)
+    value_type: str = "string"  # positional only: "string" or "channel"
 
     def annotation(self) -> Any:
+        if self.value_type == "channel":
+            # Discord shows a channel picker; announcement channels are
+            # TextChannels in discord.py too.
+            return discord.TextChannel
         if self.kind in ("flag", "boolean"):
             return bool
         if self.kind == "integer":
             return int
         if self.kind == "float":
             return float
-        if self.kind == "string" and (
+        if self.kind in ("string", "positional") and (
             self.min_length is not None or self.max_length is not None
         ):
             return app_commands.Range[str, self.min_length, self.max_length]
@@ -157,9 +175,34 @@ class SlashCommandBuilder:
                 )
                 return None
 
-        options = self._make_options(leaf_key, data.get("arguments") or {})
+        arguments = dict(data.get("arguments") or {})
+        slash_only = data.get("slashArguments") or {}
+        overlap = set(arguments) & set(slash_only)
+        if overlap:
+            self.errors.append(
+                f"[{leaf_key}] {sorted(overlap)} are in both arguments and slashArguments."
+            )
+            return None
+        arguments.update(slash_only)
+
+        options = self._make_options(leaf_key, arguments)
         if options is None:
             return None
+
+        value_cfg = data.get("slashValue")
+        # {} or true means "one positional value with default settings";
+        # a list declares several positional values in typing order.
+        if value_cfg is not None and value_cfg not in (False, "false"):
+            value_cfgs = value_cfg if isinstance(value_cfg, list) else [value_cfg]
+            positionals: List[SlashOption] = []
+            for index, cfg in enumerate(value_cfgs):
+                positional = self._make_positional(
+                    leaf_key, cfg, options + positionals, index
+                )
+                if positional is None:
+                    return None
+                positionals.append(positional)
+            options = positionals + options
 
         return SlashCommandSpec(
             top_key=top_key,
@@ -167,6 +210,54 @@ class SlashCommandBuilder:
             path=path,
             description=_truncate(data.get("description", "")),
             options=options,
+        )
+
+    def _make_positional(
+        self, leaf_key: str, cfg: Any, options: List[SlashOption], index: int = 0
+    ) -> Optional[SlashOption]:
+        cfg = cfg if isinstance(cfg, dict) else {}
+        name = str(cfg.get("name", "value" if index == 0 else f"value{index + 1}")).lower()
+        if not NAME_RE.match(name):
+            self.errors.append(f"[{leaf_key}] slashValue name '{name}' is not valid.")
+            return None
+        if any(o.name == name for o in options):
+            self.errors.append(
+                f"[{leaf_key}] slashValue name '{name}' collides with an argument."
+            )
+            return None
+        if len(options) >= MAX_OPTIONS:
+            self.errors.append(
+                f"[{leaf_key}] slashValue would exceed Discord's {MAX_OPTIONS} options."
+            )
+            return None
+        value_type = str(cfg.get("type", "string")).lower()
+        if value_type not in ("string", "channel"):
+            self.errors.append(
+                f"[{leaf_key}] slashValue '{name}' type must be 'string' or 'channel'."
+            )
+            return None
+        accepts = [str(a) for a in cfg.get("accepts", []) or []]
+        if value_type == "channel" and accepts:
+            self.errors.append(
+                f"[{leaf_key}] slashValue '{name}' can't combine type 'channel' with accepts."
+            )
+            return None
+        if len(accepts) > MAX_CHOICES:
+            self.errors.append(
+                f"[{leaf_key}] slashValue '{name}' has more than {MAX_CHOICES} choices."
+            )
+            return None
+        max_len = cfg.get("maxLength") if value_type == "string" else None
+        return SlashOption(
+            value_type=value_type,
+            arg_key="",
+            name=name,
+            py_name="opt_value" if index == 0 else f"opt_value_{index}",
+            kind="positional",
+            required=_is_true(cfg.get("required", True)),
+            description=_truncate(cfg.get("description") or "Value for this command"),
+            max_length=min(max(max_len, 1), MAX_STRING_LENGTH) if isinstance(max_len, int) else None,
+            choices=accepts,
         )
 
     def _make_options(
@@ -182,7 +273,10 @@ class SlashCommandBuilder:
         seen: set = set()
         for index, (arg_key, cfg) in enumerate(arguments.items()):
             cfg = cfg or {}
-            name = re.sub(r"[^-_\w]", "_", str(arg_key).lower().lstrip("-"))[:32]
+            # "slashName" only changes the label shown in Discord; the parser
+            # still receives the original key.
+            label = cfg.get("slashName") or str(arg_key)
+            name = re.sub(r"[^-_\w]", "_", str(label).lower().lstrip("-"))[:32]
             if not name or not NAME_RE.match(name):
                 self.errors.append(
                     f"[{leaf_key}] argument '{arg_key}' can't be used as a slash option name."
@@ -241,33 +335,57 @@ class SlashCommandBuilder:
         """
         Turns one option value into exactly one parser token.
 
-        Square brackets are stripped and whitespace becomes '_' (the same
-        thing the prefix parser does for "[some value]"), so a value can never
-        split into extra tokens and smuggle in additional arguments.
+        A multi-word value is written exactly like a prefix user would type
+        it: "[two words]". The parser turns that into one token
+        ("two_words"), and commands that look for "[" in their raw args
+        restore the spaces, so they behave the same for prefix and slash.
+        Any brackets inside the value are stripped first, so a value can never
+        close the bracket early and smuggle in additional arguments.
         """
         if value is None:
             return None
         if isinstance(value, bool):
             return "true" if value else "false"
         text = str(value).replace("[", "").replace("]", "")
-        text = re.sub(r"\s+", "_", text.strip())
-        return text or None
+        words = text.split()
+        if not words:
+            return None
+        if len(words) == 1:
+            return words[0]
+        return "[" + " ".join(words) + "]"
 
     def options_to_tokens(
         self, spec: SlashCommandSpec, values: Dict[str, Any]
     ) -> List[str]:
-        tokens: List[str] = []
+        """
+        Rebuilds the typed command: positional values first, then
+        "key value" pairs, then flags. Flags go last because the parser pairs
+        an undeclared key with the next token, so "help --use-ai name bob"
+        would read "--use-ai" as help's value.
+        """
+        positional: List[str] = []
+        pairs: List[str] = []
+        flags: List[str] = []
         for option in spec.options:
             value = values.get(option.py_name)
             if option.kind == "flag":
                 if value:
-                    tokens.append(option.arg_key)
+                    flags.append(option.arg_key)
                 continue
+            if option.value_type == "channel" and value is not None:
+                # a picked #channel is passed as its numeric ID, which is what
+                # a command reading a channel value expects
+                value = getattr(value, "id", value)
             token = self.sanitize_value(value)
             if token is None:
                 continue  # parser will report it if the argument was required
-            tokens.extend([option.arg_key, token])
-        return tokens
+            # split like discord.py splits a typed message: "[two", "words]"
+            if option.kind == "positional":
+                positional.extend(token.split(" "))
+            else:
+                pairs.append(option.arg_key)
+                pairs.extend(token.split(" "))
+        return positional + pairs + flags
 
     # ------------------------------------------------------------------
     # discord.py objects
@@ -315,7 +433,7 @@ class SlashCommandBuilder:
             choices = {
                 o.py_name: [app_commands.Choice(name=c[:100], value=c[:100]) for c in o.choices]
                 for o in spec.options
-                if o.kind == "choice"
+                if o.choices
             }
             if choices:
                 callback = app_commands.choices(**choices)(callback)

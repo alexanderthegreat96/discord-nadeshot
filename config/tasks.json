@@ -1,48 +1,157 @@
 {
   "tasks": {
-    "TaskSample": {
-      "file_name": "task_sample.py",
-      "class_name": "TaskSample",
+    "SyncMembers": {
+      "file_name": "sync_members.py",
+      "class_name": "SyncMembers",
+      "hours": 0,
+      "minutes": 15,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:44.799690+00:00"
+    },
+    "BanUsers": {
+      "file_name": "ban_users.py",
+      "class_name": "BanUsers",
+      "hours": 1,
+      "minutes": 0,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:44.495483+00:00"
+    },
+    "LeaveServer": {
+      "file_name": "leave_server.py",
+      "class_name": "LeaveServer",
+      "hours": 12,
+      "minutes": 0,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T05:14:47.878354+00:00"
+    },
+    "UnbanUsers": {
+      "file_name": "unban_users.py",
+      "class_name": "UnbanUsers",
+      "hours": 0,
+      "minutes": 15,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:42.440550+00:00"
+    },
+    "LoggingTask": {
+      "file_name": "logging_task.py",
+      "class_name": "LoggingTask",
       "hours": 0,
       "minutes": 0,
-      "seconds": 31,
-      "enabled": true,
-      "last_ran_at": "2025-05-10T17:33:27.010516+00:00"
+      "seconds": 20,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:23:04.412128+00:00"
     },
-    "AnotherTask": {
-      "file_name": "another_task.py",
-      "class_name": "AnotherTask",
-      "hours": 1,
-      "minutes": 0,
-      "seconds": 30,
-      "enabled": false
-    },
-    "MySecondTask": {
-      "file_name": "my_second_task.py",
-      "class_name": "MySecondTask",
+    "ScanDiscordProfiles": {
+      "file_name": "scan_discord_profiles.py",
+      "class_name": "ScanDiscordProfiles",
       "hours": 1,
       "minutes": 0,
       "seconds": 0,
-      "enabled": true,
-      "last_ran_at": "2025-05-10T17:37:40.228707+00:00"
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:44.182969+00:00"
     },
-    "TestTask": {
-      "file_name": "test_task.py",
-      "class_name": "TestTask",
+    "ScanForExpiredSubscriptions": {
+      "file_name": "scan_for_expired_subscriptions.py",
+      "class_name": "ScanForExpiredSubscriptions",
+      "hours": 12,
+      "minutes": 0,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T05:14:43.223388+00:00"
+    },
+    "BroadcastMessage": {
+      "file_name": "broadcast_message.py",
+      "class_name": "BroadcastMessage",
       "hours": 1,
       "minutes": 0,
       "seconds": 0,
-      "enabled": true,
-      "last_ran_at": "2025-05-10T17:37:40.225792+00:00"
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:44.425316+00:00"
     },
-    "TestNothing": {
-      "file_name": "test_nothing.py",
-      "class_name": "TestNothing",
+    "SubscriptionExpiryNotification": {
+      "file_name": "subscription_expiry_notification.py",
+      "class_name": "SubscriptionExpiryNotification",
+      "hours": 0,
+      "minutes": 30,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:42.500880+00:00"
+    },
+    "LatestCheaterNotification": {
+      "file_name": "latest_cheater_notification.py",
+      "class_name": "LatestCheaterNotification",
+      "hours": 0,
+      "minutes": 1,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:22:44.423347+00:00"
+    },
+    "DailyTargetedLootNotification": {
+      "file_name": "daily_targeted_loot_notification.py",
+      "class_name": "DailyTargetedLootNotification",
+      "hours": 0,
+      "minutes": 30,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:42.421069+00:00"
+    },
+    "ScanForDailyLoot": {
+      "file_name": "scan_for_daily_loot.py",
+      "class_name": "ScanForDailyLoot",
       "hours": 1,
       "minutes": 0,
       "seconds": 0,
-      "enabled": true,
-      "last_ran_at": "2025-05-10T17:37:40.230769+00:00"
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:43.056537+00:00"
+    },
+    "SendMessagesTask": {
+      "file_name": "send_messages_task.py",
+      "class_name": "SendMessagesTask",
+      "hours": 0,
+      "minutes": 0,
+      "seconds": 10,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:23:06.099165+00:00"
+    },
+    "SyncDiscordProfiles": {
+      "file_name": "sync_discord_profiles.py",
+      "class_name": "SyncDiscordProfiles",
+      "hours": 12,
+      "minutes": 0,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T05:15:42.995332+00:00"
+    },
+    "ScanBannedServers": {
+      "file_name": "scan_banned_servers.py",
+      "class_name": "ScanBannedServers",
+      "hours": 1,
+      "minutes": 0,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:43.110168+00:00"
+    },
+    "UbisoftReport": {
+      "file_name": "ubisoft_report.py",
+      "class_name": "UbisoftReport",
+      "hours": 0,
+      "minutes": 30,
+      "seconds": 0,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:14:44.400330+00:00"
+    },
+    "ServerMapTask": {
+      "file_name": "server_map_task.py",
+      "class_name": "ServerMapTask",
+      "hours": 0,
+      "minutes": 0,
+      "seconds": 5,
+      "enabled": false,
+      "last_ran_at": "2026-12-09T08:23:11.093444+00:00"
     }
   }
 }

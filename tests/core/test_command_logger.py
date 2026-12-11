@@ -60,9 +60,10 @@ class TestCommandLogger:
 
         assert command_logger.bot_variant == "custom-bot-variant"
 
+    @patch("core.CommandLogger.PublishCommandLogger")
     @patch("core.CommandLogger.Config")
     def test_command_logger_log_method(
-        self, mock_config_class, mock_discord_context, mock_logger
+        self, mock_config_class, mock_publisher, mock_discord_context, mock_logger
     ):
         """Test that log method calls logger.info."""
         mock_config = MagicMock()
@@ -81,6 +82,11 @@ class TestCommandLogger:
 
         # Verify logger.info was called
         mock_logger.info.assert_called_once()
+        # the publisher hook (ISAC v2: CommandLog table) receives the data
+        kwargs = mock_publisher.call_args.kwargs
+        assert kwargs["bot_variant"] == "test-bot-v1"
+        assert kwargs["command_data"] == {"action": "test_action"}
+        mock_publisher.return_value.main.assert_called_once()
 
     @patch("core.CommandLogger.Config")
     def test_command_logger_creates_message_wrapper(
@@ -96,3 +102,30 @@ class TestCommandLogger:
         command_logger = CommandLogger(logger=mock_logger, context=mock_discord_context)
 
         assert command_logger.message_wrapper is not None
+
+
+class TestIsacPublishCommandLogger:
+    """ISAC v2: every command is stored in the CommandLog table."""
+
+    def test_creates_command_log_row(self):
+        from unittest.mock import MagicMock, patch
+        from services.PublishCommandLogger import PublishCommandLogger
+
+        wrapper = MagicMock()
+        wrapper.get_author_id.return_value = 7
+        wrapper.get_guild_id.return_value = 9
+        wrapper.get_content.return_value = "/dth kill bob"
+        command_log = MagicMock()
+        with patch("services.PublishCommandLogger.CommandLog", new=command_log):
+            PublishCommandLogger(
+                MagicMock(), MagicMock(), {"name": "Kill"}, wrapper, "isac-v2-master"
+            ).main()
+        command_log.create.assert_called_once_with(
+            {
+                "bot_variant": "isac-v2-master",
+                "discord_user_id": 7,
+                "discord_server_id": 9,
+                "message": "/dth kill bob",
+                "command_data": '{"name": "Kill"}',
+            }
+        )

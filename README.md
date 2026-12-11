@@ -444,7 +444,7 @@ Arguments become typed slash options: `integer`, `float` and `boolean` map to th
 
 - `slashDefaultPermissions` is a convenience, not a security boundary: server admins can change it under *Server Settings → Integrations*. Keep the real checks in `authorization/*.py`.
 - Cooldown, validation, authorization and middleware denials are sent as ephemeral messages (only the invoker sees them).
-- Discord needs an answer within 3 seconds. Before middlewares and authorization run first; if none of them replied, the bot acknowledges with an ephemeral "Running…" message just before the command class runs, so keep before middlewares fast. Command output (`SyncedResponse`, `ctx.send`) is sent as normal public followup messages.
+- Discord needs an answer within 3 seconds. Before middlewares and authorization run first; if none of them replied, the bot acknowledges with an ephemeral "Running…" message just before the command class runs, so keep before middlewares fast. After that, `SyncedResponse` posts command output to the channel exactly as for prefix commands (grouped like normal bot messages), so the bot needs Send Messages in that channel. Replies sent with `ctx.send` go through the slash interaction instead.
 
 **Syncing.** Slash commands are pushed to Discord on startup (`"slash-commands-sync-on-startup": true` in `config/bot.json`). Global syncs can take a while to appear; for development set `SLASH_COMMANDS_GUILD_ID` in `.env` to sync instantly to one server. Discord limits: 100 root commands, 25 subcommands per group, 25 options per command; invalid entries are skipped and logged at startup.
 

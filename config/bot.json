@@ -1,14 +1,14 @@
 {
   "config": {
-    "bot-name": "Nadeshot",
-    "bot-listens-to": "/nade",
-    "bot-description": "Run /nade help for full list of commands",
+    "bot-name": "ISAC v2",
+    "bot-listens-to": "/dth",
+    "bot-description": "Run /dth help for full list of commands",
     "enable-reset-cooldowns": true,
     "enable-cooldowns": true,
-    "cooldown-duration": 15,
-    "enable-global-errors": true,
+    "cooldown-duration": 7,
+    "enable-global-errors": false,
     "enable-automatic-command-helper": false,
-    "development-mode": true,
+    "development-mode": false,
     "enable-multiple-bots": false,
     "slash-commands-sync-on-startup": true
   }

@@ -1,56 +1,45 @@
 import discord
-from discord.ext import commands
+
 from core.Logger import Logger
+from utils.channel_wrapper import ChannelWrapper
+from utils.guild_wrapper import GuildWrapper
+from utils.member_wrapper import MemberWrapper
 from utils.message_wrapper import MessageWrapper
+from discord.ext import commands
+from services.ServerMap import ServerMap
 
 
 class OnMessage:
-    """
-    OnMessage is an event handler triggered whenever a new message is received in a Discord guild.
-
-    You are **encouraged to customize** this class to define your own logic for handling messages.
-
-    Example Customizations:
-        - Log message content or metadata.
-        - Trigger moderation checks (e.g., bad words, spam detection).
-        - Implement custom bot responses or message handlers.
-        - Save message details for analytics or monitoring.
-
-    Attributes:
-        message (discord.Message): The message received.
-        bot (commands.Bot): The bot instance handling the message.
-        logger (Logger): Logger instance for recording message events.
-        message_wrapper (MessageWrapper): Utility wrapper for the message.
-        message_data (dict): Dictionary containing structured message info.
-    """
-
     def __init__(self, message: discord.Message, bot: commands.Bot):
-        """
-        Initialize the OnMessage event handler.
-
-        Args:
-            message (discord.Message): The message object received.
-            bot (commands.Bot): The bot instance.
-        """
-        self.message: discord.Message = message
-        self.bot: commands.Bot = bot
+        self.message = message
+        self.bot = bot
         self.logger = Logger("Event: OnMessage").get_logger()
 
-        self.message_wrapper: MessageWrapper = MessageWrapper(self.message)
-        self.message_data: dict = self.message_wrapper.get_message_info()
+        # Initialize wrappers for structured access
+        self.message_wrapper = MessageWrapper(message)
+        self.guild_wrapper = GuildWrapper(message.guild)
+        self.channel_wrapper = ChannelWrapper(message.channel)
+        self.member_wrapper = MemberWrapper(message.author)
 
-    async def main(self) -> None:
-        """
-        Main method to execute custom logic when a message is received.
+        # Pre-fetch message data for logging
+        self.message_data = self.message_wrapper.get_message_info()
 
-        Default behavior:
-            - Logs a success message with the author's name and message content.
-
-        You can extend this method to:
-            - Perform moderation checks (e.g., spam detection, filters).
-            - Trigger automated bot responses.
-            - Forward messages to specific channels or services.
-        """
+    async def main(self):
         self.logger.success(
-            f"User: {self.message_wrapper.get_author_name()} just sent a message with the content: {self.message_data}"
+            f"User: {self.message_wrapper.get_author_name()} just sent a message: {self.message_data}"
         )
+
+        try:
+            server_map: ServerMap = ServerMap(
+                message_wrapper=self.message_wrapper,
+                channel_wrapper=self.channel_wrapper,
+                member_wrapper=self.member_wrapper,
+                guild_wrapper=self.guild_wrapper,
+                event="create",
+            )
+
+            server_map.send_to_queue()
+        except Exception as e:
+            self.logger.error(
+                f"Unable to publish message creation to queue. Error: {e}"
+            )
