@@ -40,10 +40,11 @@ class TestQueueMessageProcessorInitialization:
 class TestQueueMessageProcessorPrivateMethods:
     """Test suite for QueueMessageProcessor private methods."""
 
+    @patch("services.QueueMessageProcessor.PublishLog")
     @patch("services.QueueMessageProcessor.Cache")
     @patch("services.QueueMessageProcessor.Config")
     def test_queue_message_processor_get_queue_name_missing_raises_error(
-        self, mock_config_class, mock_cache_class, mock_logger
+        self, mock_config_class, mock_cache_class, mock_publish_log, mock_logger
     ):
         """Test that __get_queue_name raises ValueError when queue name not found."""
         mock_cache = MagicMock()
@@ -61,10 +62,11 @@ class TestQueueMessageProcessorPrivateMethods:
         with pytest.raises(ValueError):
             processor._QueueMessageProcessor__get_queue_name("NONEXISTENT_QUEUE")
 
+    @patch("services.QueueMessageProcessor.PublishLog")
     @patch("services.QueueMessageProcessor.Cache")
     @patch("services.QueueMessageProcessor.Config")
     def test_queue_message_processor_get_queue_name_success(
-        self, mock_config_class, mock_cache_class, mock_logger
+        self, mock_config_class, mock_cache_class, mock_publish_log, mock_logger
     ):
         """Test __get_queue_name returns queue name successfully."""
         mock_cache = MagicMock()

@@ -108,4 +108,4 @@ test-watch: venv-create
 clean: venv-clean
 	$(DOCKER_COMPOSE) -f $(DEV_FILE) down -v
 	$(DOCKER_COMPOSE) -f $(PROD_FILE) down -v
-	docker rmi discord-nadeshot-bot-dev discord-nadeshot-bot-prod 2>/dev/null || true
+	docker rmi isac-nadeshot-slash-bot-dev isac-nadeshot-slash-bot-prod 2>/dev/null || true

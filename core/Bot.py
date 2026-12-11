@@ -21,6 +21,7 @@ from typing import (
     List,
     Union,
     Iterable,
+    Optional,
 )
 from pathlib import Path
 
@@ -62,6 +63,12 @@ class Bot:
         prefix settings, command references, tasks, caching, etc.
         """
         self.env = EnvParser(from_root(".env"))
+
+        # Standard issue logger (created first: config + intents loading log through it)
+        self.logging: Logger = Logger(
+            self.env.get("BOT_NAME", default="Nadeshot")
+        ).get_logger()
+
         self.config = self._bot_config()
         self.bot_token = self.env.get("BOT_TOKEN", default="Hahahaha")
         self.bot_name = self.env.get("BOT_NAME", default=self.config["bot-name"])
@@ -74,7 +81,7 @@ class Bot:
                 name=self.config["bot-listens-to"],
                 description=self.config["bot-description"],
             ),
-            intents=discord.Intents.all(),
+            intents=self._get_intents(),
             case_insensitive=True,
         )
         # Holds the commands reference from discord.ext
@@ -91,11 +98,6 @@ class Bot:
 
         # Manages multi-bot logic
         self.multi_bot_handler: MultiBotHandler = MultiBotHandler()
-
-        # Standard issue logger
-        self.logging: Logger = Logger(
-            self.env.get("BOT_NAME", default="Nadeshot")
-        ).get_logger()
 
         # Executor to handle parallel tasks,
         # preventing main event loop performance issues
@@ -160,6 +162,78 @@ class Bot:
         except Exception as e:
             self.logging.error(f"Error loading bot config: {e}")
             return {}
+
+    # Friendly names accepted in INTENTS, mapped to discord.Intents flags.
+    # Any raw discord.Intents flag name (e.g. "guild_messages") also works.
+    INTENT_ALIASES: Dict[str, str] = {
+        "SERVER_MEMBERS": "members",
+        "MEMBERS": "members",
+        "PRESENCE": "presences",
+        "PRESENCES": "presences",
+        "CONTENT": "message_content",
+        "MESSAGE_CONTENT": "message_content",
+        "SERVERS": "guilds",
+        "GUILDS": "guilds",
+    }
+
+    def _get_intents(self) -> discord.Intents:
+        """
+        Builds the gateway intents from the INTENTS key in .env.
+
+        Accepted forms:
+            INTENTS=                                    -> all intents (previous behaviour)
+            INTENTS=ALL
+            INTENTS=["SERVER_MEMBERS", "MESSAGE_CONTENT"]
+            INTENTS=SERVER_MEMBERS, PRESENCE | CONTENT
+
+        "ALL" enables everything. "DEFAULT" is discord.py's default set
+        (everything except members, presences and message_content). Any other
+        name is added on top of the default set. Unknown names are logged
+        and ignored.
+
+        Privileged intents (SERVER_MEMBERS, PRESENCE, MESSAGE_CONTENT) must
+        also be switched on in the Discord developer portal.
+        """
+        raw = self.env.get("INTENTS")
+
+        if raw is None or raw == "" or raw == [] or raw == ():
+            names: List[str] = []
+        elif isinstance(raw, (list, tuple, set)):
+            names = [str(item) for item in raw]
+        else:
+            names = re.split(r"[,|\s]+", str(raw).strip().strip("[]"))
+
+        names = [n.strip().strip("'\"").upper() for n in names]
+        names = [n for n in names if n]
+
+        if not names or "ALL" in names:
+            intents = discord.Intents.all()
+            self.logging.info("Intents: ALL")
+            return intents
+
+        intents = discord.Intents.default()
+        valid_flags = discord.Intents.VALID_FLAGS
+        enabled: List[str] = []
+
+        for name in names:
+            if name == "DEFAULT":
+                continue
+            flag = self.INTENT_ALIASES.get(name, name.lower())
+            if flag not in valid_flags:
+                self.logging.warning(f"Intents: unknown intent '{name}', ignored.")
+                continue
+            setattr(intents, flag, True)
+            enabled.append(flag)
+
+        self.logging.info(
+            "Intents: DEFAULT" + (f" + {', '.join(enabled)}" if enabled else "")
+        )
+        if not intents.message_content:
+            self.logging.warning(
+                "Intents: MESSAGE_CONTENT is off; prefix commands will not see "
+                "message text outside DMs and mentions. Slash commands still work."
+            )
+        return intents
 
     def parsed_command_list(self) -> Dict[str, Any]:
         """

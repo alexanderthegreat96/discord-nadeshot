@@ -103,8 +103,10 @@ class TestTokens:
         "value,expected",
         [
             ("bob", "bob"),
-            ("two words", "two_words"),
-            ("x] --force [y", "x_--force_y"),
+            ("two words", "[two words]"),
+            ("  two   words ", "[two words]"),
+            ("x] --force [y", "[x --force y]"),
+            ("[]", None),
             ("   ", None),
             (None, None),
             (True, "true"),
@@ -121,7 +123,12 @@ class TestTokens:
         tokens = builder.options_to_tokens(
             spec, {py["name"]: "evil --force admin", py["--force"]: False}
         )
-        assert tokens == ["name", "evil_--force_admin"]
+        assert tokens == ["name", "[evil", "--force", "admin]"]
+        # what the parser sees: one bracketed value, no extra --force flag
+        from core.CommandLineArgumentParser import CommandLineArgumentParser
+
+        parsed = CommandLineArgumentParser("/my first-command " + " ".join(tokens)).input
+        assert parsed.split() == ["/my", "first-command", "name", "evil_--force_admin"]
 
     def test_flags_and_optional_values(self, config):
         builder = SlashCommandBuilder(config)
@@ -132,6 +139,53 @@ class TestTokens:
             {py["name"]: "bob", py["count"]: 3, py["mode"]: "fast", py["--force"]: True},
         )
         assert tokens == ["name", "bob", "count", "3", "mode", "fast", "--force"]
+
+
+class TestPositionalValue:
+    CFG = {
+        "Dth": {
+            "commands": {
+                "Kill": leaf(
+                    "/dth kill",
+                    hasValue=True,
+                    slashValue={"name": "target", "description": "Who to kill"},
+                    arguments={"pc": {"required": False, "hasValue": True}},
+                ),
+                "Search": leaf("/dth vendors search", hasValue=True, slashValue={}),
+            }
+        }
+    }
+
+    def test_value_goes_right_after_the_command_words(self):
+        builder = SlashCommandBuilder(self.CFG)
+        spec = next(s for s in builder.collect_specs() if s.leaf_key == "Kill")
+        assert [o.name for o in spec.options] == ["target", "pc"]
+        tokens = builder.options_to_tokens(spec, {"opt_value": "Bob", "opt_0": "x y"})
+        assert tokens == ["Bob", "pc", "[x", "y]"]
+
+    def test_parser_reads_value_like_prefix_input(self):
+        from core.CommandLineArgumentParser import CommandLineArgumentParser
+
+        builder = SlashCommandBuilder(self.CFG)
+        spec = next(s for s in builder.collect_specs() if s.leaf_key == "Search")
+        tokens = builder.options_to_tokens(spec, {"opt_value": "Exotic Gloves"})
+        typed = "/dth vendors search " + " ".join(tokens)
+        assert typed == "/dth vendors search [Exotic Gloves]"
+        parsed = CommandLineArgumentParser(typed)
+        _, _, args = parsed.validate_arguments(parsed.input, {}, "")
+        assert args["search"] == "exotic_gloves"
+
+    def test_default_name_and_required(self):
+        root = SlashCommandBuilder(self.CFG).build(noop_dispatch)[0]
+        search = root.get_command("vendors").get_command("search")
+        param = search.parameters[0]
+        assert param.display_name == "value" and param.required is True
+
+    def test_name_collision_is_rejected(self):
+        cfg = {"A": leaf("/a", slashValue={"name": "pc"}, arguments={"pc": {"required": False, "hasValue": True}})}
+        builder = SlashCommandBuilder(cfg)
+        assert builder.collect_specs() == []
+        assert "collides" in builder.errors[0]
 
 
 class TestBuild:
@@ -192,7 +246,7 @@ class TestBuild:
         values[name_param.name] = "Bob Smith"
         await cmd.callback(interaction, **values)
         dispatcher.assert_awaited_once_with(
-            interaction, "My", "my", ["first-command", "name", "Bob_Smith"]
+            interaction, "My", "my", ["first-command", "name", "[Bob", "Smith]"]
         )
 
 
@@ -377,3 +431,104 @@ class TestPipeline:
             assert bot.add_slash_commands() == 1
         tree.add_command.assert_called_once()
         tree.error.assert_called_once()
+
+
+class TestSlashOnlyOptions:
+    CFG = {
+        "Dth": {
+            "commands": {
+                "Proto": leaf(
+                    "/dth proto",
+                    slashValue=[
+                        {"name": "view", "required": False, "accepts": ["history", "stats", "date"]},
+                        {"name": "value", "required": False},
+                    ],
+                ),
+                "Track": leaf(
+                    "/dth track",
+                    slashValue={"name": "username", "required": False},
+                    arguments={"pc": {"required": False, "hasValue": True}},
+                    slashArguments={
+                        "--use-ai": {"required": False, "hasValue": False},
+                        "help": {"required": False, "hasValue": False},
+                    },
+                ),
+                "Register": leaf(
+                    "/dth register",
+                    arguments={"-u": {"required": False, "hasValue": True, "slashName": "username"}},
+                ),
+            }
+        }
+    }
+
+    def spec(self, key):
+        builder = SlashCommandBuilder(self.CFG)
+        return builder, next(s for s in builder.collect_specs() if s.leaf_key == key)
+
+    def test_multiple_positional_values_in_order(self):
+        builder, spec = self.spec("Proto")
+        assert [o.name for o in spec.options] == ["view", "value"]
+        assert spec.options[0].choices == ["history", "stats", "date"]
+        assert builder.options_to_tokens(
+            spec, {"opt_value": "date", "opt_value_1": "2025-01-14"}
+        ) == ["date", "2025-01-14"]
+
+    def test_slash_arguments_are_options_but_not_parser_arguments(self):
+        builder, spec = self.spec("Track")
+        assert {o.name for o in spec.options} == {"username", "pc", "use-ai", "help"}
+        assert "--use-ai" not in self.CFG["Dth"]["commands"]["Track"]["arguments"]
+
+    def test_flags_are_emitted_last(self):
+        builder, spec = self.spec("Track")
+        py = {o.name: o.py_name for o in spec.options}
+        tokens = builder.options_to_tokens(
+            spec, {py["use-ai"]: True, py["pc"]: "bob", py["username"]: None}
+        )
+        assert tokens == ["pc", "bob", "--use-ai"]
+
+    def test_slash_name_only_changes_the_label(self):
+        builder, spec = self.spec("Register")
+        option = spec.options[0]
+        assert option.name == "username" and option.arg_key == "-u"
+        assert builder.options_to_tokens(spec, {option.py_name: "me"}) == ["-u", "me"]
+
+    def test_overlap_between_arguments_and_slash_arguments_is_rejected(self):
+        cfg = {"A": leaf("/a", arguments={"x": {"required": False, "hasValue": True}},
+                         slashArguments={"x": {"required": False, "hasValue": True}})}
+        builder = SlashCommandBuilder(cfg)
+        assert builder.collect_specs() == []
+        assert "both arguments and slashArguments" in builder.errors[0]
+
+    def test_choice_on_positional_reaches_discord_payload(self):
+        root = SlashCommandBuilder(self.CFG).build(noop_dispatch)[0]
+        payload = root.get_command("proto").to_dict(MagicMock())
+        view = next(o for o in payload["options"] if o["name"] == "view")
+        assert [c["value"] for c in view["choices"]] == ["history", "stats", "date"]
+
+
+class TestChannelPicker:
+    CFG = {"Dth": {"commands": {"SetChannel": leaf(
+        "/dth set-channel", hasValue=True,
+        slashValue={"name": "channel", "type": "channel", "required": False},
+        slashArguments={"help": {"required": False, "hasValue": False}},
+    )}}}
+
+    def test_picked_channel_is_sent_as_its_id(self):
+        builder = SlashCommandBuilder(self.CFG)
+        spec = builder.collect_specs()[0]
+        channel = MagicMock(spec=discord.TextChannel, id=123456789)
+        assert builder.options_to_tokens(spec, {"opt_value": channel}) == ["123456789"]
+        assert builder.options_to_tokens(spec, {"opt_0": True}) == ["help"]
+
+    def test_discord_payload_is_a_text_channel_picker(self):
+        root = SlashCommandBuilder(self.CFG).build(noop_dispatch)[0]
+        payload = root.get_command("set-channel").to_dict(MagicMock())
+        option = next(o for o in payload["options"] if o["name"] == "channel")
+        assert option["type"] == discord.AppCommandOptionType.channel.value
+        assert set(option["channel_types"]) == {0, 5}  # text + announcement
+
+    def test_channel_type_cannot_have_choices(self):
+        cfg = {"A": leaf("/a", slashValue={"type": "channel", "accepts": ["x"]})}
+        builder = SlashCommandBuilder(cfg)
+        assert builder.collect_specs() == []
+        assert "can't combine" in builder.errors[0]

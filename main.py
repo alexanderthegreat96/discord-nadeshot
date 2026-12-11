@@ -16,6 +16,12 @@ __name__ = "nadeshot"
 from core.Bot import Bot
 from art import tprint
 
+# Which intents do you need
+
+INTENTS = [
+    
+]
+
 # Display a stylized banner using ASCII art
 tprint("Nadeshot v2.1")
 

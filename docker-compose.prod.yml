@@ -1,6 +1,6 @@
 services:
-  discord-nadeshot-bot-prod:
-    container_name: "discord-nadeshot-bot-prod"
+  isac-nadeshot-slash-bot-prod:
+    container_name: "isac-nadeshot-slash-bot-prod"
     build:
       context: .
       dockerfile: Dockerfile.prod
@@ -9,6 +9,9 @@ services:
       - PYTHONUNBUFFERED=1
     networks:
       - discord-network
+    dns:
+     - 8.8.8.8
+     - 1.1.1.1
 
 networks:
   discord-network:

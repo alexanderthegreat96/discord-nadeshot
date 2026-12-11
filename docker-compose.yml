@@ -1,0 +1,15 @@
+services:
+  isac-v2-nadeshot:
+    #entrypoint: ./watcher-docker
+    container_name: "isac-v2-final-nadeshot"
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - type: bind
+        source: .
+        target: /usr/src/app
+    restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
