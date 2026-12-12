@@ -33,7 +33,12 @@ class ServerMap:
         guild_wrapper: Optional[GuildWrapper] = None,
         event: Optional[str] = "create",
         use_for_queue: bool = False,
+        include_message: bool = True,
     ):
+        # include_message=False leaves the message itself out of the payload
+        # (used when the bot has no MESSAGE_CONTENT intent: the text would be
+        # empty). Server, channel and member data are still mapped.
+        self.include_message: bool = include_message
         env = Config().env()
         self.mongo_db_name = env.get("MONGO_DISCORD_DB", "str", "MONGO_DISCORD_DB")
         self.mongo_msg_col = env.get(
@@ -94,8 +99,12 @@ class ServerMap:
         if self.event in ("create", "delete"):
             if self.message_wrapper is None:
                 raise ValueError(f"event={self.event!r} requires a message_wrapper")
-            message_data = ServerMapFactory.create_message_dto(
-                self.message_wrapper, event=self.event
+            message_data = (
+                ServerMapFactory.create_message_dto(
+                    self.message_wrapper, event=self.event
+                )
+                if self.include_message
+                else None
             )
             return {
                 "event": self.event,
@@ -109,10 +118,13 @@ class ServerMap:
             if not (self.message_wrapper_before and self.message_wrapper_after):
                 raise ValueError("event='update' requires both before & after wrappers")
 
-            edit_payload = ServerMapFactory.create_edit_message_dto(
-                before=self.message_wrapper_before,
-                after=self.message_wrapper_after,
-            )
+            if self.include_message:
+                edit_payload = ServerMapFactory.create_edit_message_dto(
+                    before=self.message_wrapper_before,
+                    after=self.message_wrapper_after,
+                )
+            else:
+                edit_payload = {"event": "update", "old_message": None, "new_message": None}
             return {
                 **edit_payload,
                 "user": user_data,
@@ -297,6 +309,10 @@ class ServerMap:
             pass  # or upsert(...)
 
     def store_message(self, dto: ServerMapDto) -> None:
+        if dto.message is None and dto.old_message is None and dto.new_message is None:
+            # Message left out at the source (no MESSAGE_CONTENT intent).
+            return
+
         instance = Mongo()
         db = instance.get_client()
 

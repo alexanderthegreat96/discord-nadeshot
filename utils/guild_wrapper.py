@@ -12,6 +12,7 @@ class GuildWrapper:
             self.guild_name = "direct_message"
             self.member_count = 0
             self.owner = None
+            self.owner_id = 0
             self.created_at = None
             self.icon_url = None
             self.description = None
@@ -25,7 +26,10 @@ class GuildWrapper:
             self.guild_id = guild.id
             self.guild_name = guild.name
             self.member_count = guild.member_count
-            self.owner = guild.owner  # discord.Member object
+            # guild.owner needs the member cache (SERVER_MEMBERS intent);
+            # owner_id is always sent by Discord.
+            self.owner = guild.owner  # discord.Member object or None
+            self.owner_id = guild.owner_id or 0
             self.created_at = guild.created_at
             self.icon_url = guild.icon.url if guild.icon else None
             self.description = guild.description
@@ -44,6 +48,30 @@ class GuildWrapper:
         return self.member_count
 
     def get_owner(self) -> discord.Member:
+        return self.owner
+
+    def get_owner_id(self) -> int:
+        """
+        Return the owner's ID. Always available: Discord sends it with the
+        server, whatever intents the bot has (0 outside a server).
+        """
+        return self.owner_id
+
+    async def fetch_owner(self) -> discord.Member | None:
+        """
+        Return the owner as a Member, asking Discord when it isn't cached.
+
+        get_owner() reads the member cache, which stays mostly empty without
+        the SERVER_MEMBERS intent. fetch_member works without that intent.
+        """
+        if self.owner is not None:
+            return self.owner
+        if self.guild is None or not self.owner_id:
+            return None
+        try:
+            self.owner = await self.guild.fetch_member(self.owner_id)
+        except discord.HTTPException:
+            return None
         return self.owner
 
     def get_region(self):
@@ -83,7 +111,7 @@ class GuildWrapper:
             "id": self.guild_id,
             "name": self.guild_name,
             "member_count": self.member_count,
-            "owner_id": self.owner.id if self.owner else None,
+            "owner_id": self.owner_id or None,
             "owner_name": str(self.owner) if self.owner else "Unknown",
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "age_days": self.get_age_in_days() if self.created_at else None,

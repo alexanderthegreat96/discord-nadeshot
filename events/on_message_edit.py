@@ -23,9 +23,11 @@ class OnMessageEdit:
         self.member_wrapper = MemberWrapper(self.before.author)
 
     async def main(self):
-        self.logger.info(
-            f"Message: {self.message_wrapper_before.get_content()} was changed to: {self.message_wrapper_after.get_content()}"
-        )
+        # Without MESSAGE_CONTENT the text is empty, so don't log the message.
+        if self.bot.intents.message_content:
+            self.logger.info(
+                f"Message: {self.message_wrapper_before.get_content()} was changed to: {self.message_wrapper_after.get_content()}"
+            )
 
         try:
             server_map: ServerMap = ServerMap(
@@ -35,6 +37,7 @@ class OnMessageEdit:
                 member_wrapper=self.member_wrapper,
                 guild_wrapper=self.guild_wrapper,
                 event="update",
+                include_message=self.bot.intents.message_content,
             )
 
             server_map.send_to_queue()

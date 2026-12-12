@@ -27,12 +27,25 @@ class ServerMapDto:
 
         if self._event == "update":
             # edits carry two message dicts
-            self._old_message = MessageDto.from_dict(payload["old_message"])
-            self._new_message = MessageDto.from_dict(payload["new_message"])
+            # messages are None when left out (no MESSAGE_CONTENT intent)
+            self._old_message = (
+                MessageDto.from_dict(payload["old_message"])
+                if payload.get("old_message") is not None
+                else None
+            )
+            self._new_message = (
+                MessageDto.from_dict(payload["new_message"])
+                if payload.get("new_message") is not None
+                else None
+            )
             self._message = None
         else:
             # create/delete carry a single message
-            self._message = MessageDto.from_dict(payload["message"])
+            self._message = (
+                MessageDto.from_dict(payload["message"])
+                if payload.get("message") is not None
+                else None
+            )
             self._old_message = None
             self._new_message = None
 

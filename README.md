@@ -306,38 +306,98 @@ REDIS_PORT=6379
 DEVELOPMENT_MODE=true  # Set to false in production
 ```
 
+### Gateway Intents
+
+`INTENTS` in `.env` sets which gateway intents the bot asks for. The startup log shows the result (`Intents: ...`).
+
+| Value | Result |
+|---|---|
+| empty / `ALL` | every intent (previous behaviour) |
+| `DEFAULT` | discord.py's default set: no members, presences or message content |
+| names, e.g. `["SERVER_MEMBERS", "MESSAGE_CONTENT"]` or `SERVER_MEMBERS, CONTENT` | added on top of `DEFAULT` |
+
+Aliases: `SERVER_MEMBERS`/`MEMBERS`, `PRESENCE`, `CONTENT`/`MESSAGE_CONTENT`; any raw `discord.Intents` flag name also works. Privileged intents must also be switched on in the Discord developer portal.
+
+What changes when an intent is off:
+
+- **No `MESSAGE_CONTENT`:** prefix commands don't see message text in servers (slash commands still work). The `on_message`, `on_message_edit` and `on_message_delete` events skip their message log line and leave the message out of the server map.
+- **No `SERVER_MEMBERS`:** `on_member_join` / `on_member_remove` are never sent by Discord, and `on_guild_join` skips the member sync. `guild.owner` is usually `None`: use `GuildWrapper.get_owner_id()` (always set) or `await GuildWrapper.fetch_owner()` instead of `get_owner()`.
+
 ---
 
 ## CLI Tools & Code Generation
 
 The framework includes built-in CLI tools for scaffolding commands, tasks, and middlewares, saving you time during development.
 
+The project root holds a prebuilt CLI per OS; no Python or packages needed:
+
+| OS | Binary |
+|---|---|
+| Windows (x64) | `cli.exe` |
+| Linux (x64) | `cli_linux` |
+| macOS (Apple Silicon) | `cli_macos` |
+
+The examples use `./cli_linux`; swap in your OS's binary. Run it from anywhere inside the bot (it finds the bot folder by its `.git`, or pass `--root <path>`). `--help` lists every command, `<command> --help` its details.
+
+The binaries are built from the separate `nadeshot-cli` Go project (`../nadeshot-cli`, `build.ps1` or `make`). The old Python version is still at `bin/console` (`python bin/console ...`, generate commands only).
+
 ### Command Generation
 
 Generate a new command:
 ```bash
-python bin/console.py generate-command my-command-name
-python bin/console.py generate-command admin/ban-user --prefix !
+./cli_linux generate-command my-command-name
+./cli_linux generate-command admin/ban-user !
+./cli_linux generate-command admin/ban-user --prefix !
 ```
 
-**Options:**
-- `--name`: Command name (supports nested paths with `/`)
-- `--prefix`: Command prefix (default: `/`, also: `!`, `.`, `?`, `>`)
+**Arguments:**
+- `name`: Command name (supports nested paths with `/`)
+- `prefix` (or `--prefix`): Command prefix (default: `/`, also: `!`, `.`, `?`, `>`)
 
 ### Task Generation
 
 Generate a new scheduled task:
 ```bash
-python bin/console.py generate-task my-task-name
-python bin/console.py generate-task daily-cleanup
+./cli_linux generate-task my-task-name
+./cli_linux generate-task daily-cleanup
 ```
 
 ### Middleware Generation
 
-Generate before/after middleware:
+Generate before/after middleware (`kind` defaults to `before`):
 ```bash
-python bin/console.py generate-middleware rate-limiter before
-python bin/console.py generate-middleware audit-log after
+./cli_linux generate-middleware rate-limiter before
+./cli_linux generate-middleware audit-log after
+```
+
+### Listing Commands
+
+```bash
+./cli_linux list-commands   # syntax, slash or not, file and middlewares per command
+```
+
+Groups get their own row with their middlewares (they run for every command in the group). Middlewares whose file is missing from `middlewares/` are marked `(missing)`.
+
+### Managing Tasks
+
+```bash
+./cli_linux list-tasks                   # every task, enabled or not, and its interval
+./cli_linux enable-task sync-members     # name: SyncMembers, sync-members or sync_members.py
+./cli_linux disable-task --all
+```
+
+Only `"enabled"` changes. The bot also writes `config/tasks.json` (`last_ran_at`), so switch tasks while it's stopped and restart it.
+
+### Deleting
+
+Each delete asks first (`--yes` / `-y` skips the question):
+```bash
+./cli_linux delete-task daily-cleanup        # entry in config/tasks.json + tasks/daily_cleanup.py
+./cli_linux delete-command admin/ban-user    # one subcommand; an emptied group is removed too
+./cli_linux delete-command admin             # the whole group and its files
+./cli_linux delete-command ping              # a single command
+./cli_linux delete-middleware rate-limiter   # middlewares/before_rate_limiter.py + every reference
+                                             # in config/commands.json "middlewares" lists
 ```
 
 ### Generated Files
@@ -472,8 +532,8 @@ Define middlewares in command configuration:
 Use the CLI generator:
 
 ```bash
-python bin/console.py generate-middleware rate-limiter before
-python bin/console.py generate-middleware audit-log after
+./cli_linux generate-middleware rate-limiter before
+./cli_linux generate-middleware audit-log after
 ```
 
 Generated files are placed in `middlewares/` with appropriate prefixes.

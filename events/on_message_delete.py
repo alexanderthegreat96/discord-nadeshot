@@ -24,9 +24,11 @@ class OnMessageDelete:
         self.message_data = self.message_wrapper.get_message_info()
 
     async def main(self):
-        self.logger.warning(
-            f"User: {self.message_wrapper.get_author_name()} deleted message: {self.message_wrapper.get_message_info()}."
-        )
+        # Without MESSAGE_CONTENT the text is empty, so don't log the message.
+        if self.bot.intents.message_content:
+            self.logger.warning(
+                f"User: {self.message_wrapper.get_author_name()} deleted message: {self.message_wrapper.get_message_info()}."
+            )
 
         try:
             server_map: ServerMap = ServerMap(
@@ -35,6 +37,7 @@ class OnMessageDelete:
                 member_wrapper=self.member_wrapper,
                 guild_wrapper=self.guild_wrapper,
                 event="delete",
+                include_message=self.bot.intents.message_content,
             )
 
             server_map.send_to_queue()

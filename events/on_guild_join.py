@@ -40,7 +40,16 @@ class OnGuildJoin:
         try:
             # Run versioning operations and any initial queue tasks
             self.server_versioning.main()
-            self.server_versioning.batch_queue_members()
+
+            # The member list needs the SERVER_MEMBERS intent; without it
+            # guild.members only holds a few cached members, so skip the sync.
+            if self.bot.intents.members:
+                self.server_versioning.batch_queue_members()
+            else:
+                self.logger.info(
+                    f"Member sync skipped for {self.guild_wrapper.get_guild_name()}: "
+                    "SERVER_MEMBERS intent is off."
+                )
 
             # 1) Check if server is banned
             if self.server_info.is_banned_server():
@@ -71,7 +80,7 @@ class OnGuildJoin:
                 return
 
             # Determine if we're allowed to join
-            owner_info = UserInfo(self.guild_wrapper.get_owner().id)
+            owner_info = UserInfo(self.guild_wrapper.get_owner_id())
             is_staff_owned = owner_info.is_staff()
             is_whitelisted = self.server_info.is_whitelisted_server()
             meets_age_requirement = (
@@ -128,7 +137,7 @@ class OnGuildJoin:
     async def dm_owner(self, message: str):
         """Send a direct message to the server owner."""
         try:
-            owner = self.guild.owner
+            owner = await self.guild_wrapper.fetch_owner()
             if owner:
                 await owner.send(message)
                 self.logger.info(f"Sent DM to owner: {owner.name}")
