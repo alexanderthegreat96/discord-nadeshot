@@ -37,6 +37,7 @@ from core.EnvParser import EnvParser
 from core.Logger import Logger
 from core.MultiBotHandler import MultiBotHandler
 from core.CooldownImmune import CooldownImmune
+from core.EventLoader import EventLoader
 from utils.discord_user import DiscordUser
 from core.ErrorHandler import ErrorHandler
 from core.CommandLogger import CommandLogger
@@ -1008,6 +1009,9 @@ class Bot:
         - env SLASH_COMMANDS_GUILD_ID syncs to one guild only (instant, for
           development). Global syncs can take a while to show up in clients.
         """
+        # Events also work for a bot without commands (no-op if already done).
+        self._register_events()
+
         if not self.config.get("slash-commands-sync-on-startup", True):
             return
 
@@ -1566,6 +1570,9 @@ class Bot:
                     await run.main()
 
             await self.bot.process_commands(message)
+
+        # Every other events/on_<name>.py file (see core/EventLoader.py).
+        EventLoader(self.bot, self.path_import, self.logging).register()
 
     # --------------------------------------------------------------------------
     # Main Bot Runner

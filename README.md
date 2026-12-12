@@ -341,7 +341,7 @@ The examples use `./cli_linux`; swap in your OS's binary. Run it from anywhere i
 
 The binaries are built from the separate `nadeshot-cli` Go project (`../nadeshot-cli`, `build.ps1` or `make`). The old Python version is still at `bin/console` (`python bin/console ...`, generate commands only).
 
-The CLI is grouped like its `--help`: **Commands**, **Middlewares**, **Tasks**. Each `delete-*` asks first (`--yes` / `-y` skips the question).
+The CLI is grouped like its `--help`: **Commands**, **Middlewares**, **Tasks**, **Events**. Each `delete-*` asks first (`--yes` / `-y` skips the question).
 
 ### Commands
 
@@ -381,11 +381,26 @@ The CLI is grouped like its `--help`: **Commands**, **Middlewares**, **Tasks**. 
 
 `enable-task` / `disable-task` only change `"enabled"`. The bot also writes `config/tasks.json` (`last_ran_at`), so switch tasks while it's stopped and restart it.
 
+### Events
+
+```bash
+./cli_linux generate-event reaction-add                  # events/on_reaction_add.py, class OnReactionAdd(reaction, user, bot)
+./cli_linux list-events                                  # each event file: run by core or loader, intents, problems
+./cli_linux list-events --all                            # every discord.py event, and which ones have a file
+./cli_linux delete-event reaction-add
+```
+
+- The event name can be written `reaction-add`, `reaction_add`, `on_reaction_add` or `OnReactionAdd`.
+- `generate-event` refuses names that aren't discord.py events and suggests close matches. It also prints the intent the event needs.
+- `list-events` flags a file whose class is missing (the bot would skip it) and a file that isn't a discord.py event.
+- See [Event System](#event-system).
+
 ### Generated Files
 
 - **Commands**: Python files go to `commands/`, config entries to `config/commands.json`
 - **Tasks**: Python files go to `tasks/`, config entries to `config/tasks.json`
 - **Middlewares**: Python files go to `middlewares/`, prefixed with `before_` or `after_`
+- **Events**: Python files go to `events/`, named `on_<event>.py`
 
 ---
 
@@ -649,16 +664,35 @@ Manages error publishing and reporting. Customize this handler to:
 
 ### Event System
 
-The `events/` directory contains handlers for Discord lifecycle events:
+Every event discord.py dispatches (104 in 2.5.2: reactions, voice states, threads, roles, channels, invites, polls, scheduled events, AutoMod, audit log, `on_raw_*`, ...) can be handled by adding one file to `events/`:
 
-- `on_message.py`: Message creation
-- `on_message_edit.py`: Message editing
-- `on_message_delete.py`: Message deletion
-- `on_member_join.py`: Member joins
-- `on_member_remove.py`: Member leaves
-- `on_member_ban.py`: Member bans
-- `on_member_unban.py`: Member unbans
-- `on_guild_join.py`: Bot joins server
+```python
+# events/on_reaction_add.py   (cli generate-event reaction-add writes this)
+class OnReactionAdd:
+    def __init__(self, reaction, user, bot):   # the event's arguments, then the bot
+        ...
+
+    async def main(self):                      # runs on every on_reaction_add
+        ...
+```
+
+- **Naming:** the file is `on_<event>.py` and the class is the same name in CamelCase. It is built with the event's arguments followed by the bot, then `main()` is awaited.
+- **Catalog:** `core/events.json` lists every event, its arguments and the intents it needs. `core/EventLoader.py` registers the files at startup with `bot.add_listener`, so they run alongside the core's own handlers.
+- **Startup warnings:** the bot warns when an event's intent is off, so its file would never run ("on_reaction_add.py needs the guild_reactions or dm_reactions intent"). It also warns when a file name isn't a discord.py event, and skips a file whose class is missing.
+- **Errors:** an exception in `main()` is logged and doesn't stop the bot.
+
+These events are wired by the core itself, because it adds filtering or extra arguments:
+
+| File | Runs on | Notes |
+|---|---|---|
+| `on_message.py` | Message creation | Only for messages from users (not bots) in servers that aren't commands |
+| `on_message_edit.py` / `on_message_delete.py` | Message editing / deletion | Skips the bot's own messages |
+| `on_member_join.py` / `on_member_remove.py` | Member joins / leaves | |
+| `on_member_ban.py` | Member bans | Gets `ban_reason` as well: `(guild, member, ban_reason, bot)` |
+| `on_member_unban.py` | Member unbans | |
+| `on_guild_join.py` | Bot joins a server | |
+
+The CLI manages the files: `generate-event`, `list-events` and `delete-event` (see [CLI Tools](#cli-tools--code-generation)).
 
 ### Factory Pattern
 

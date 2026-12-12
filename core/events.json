@@ -1,0 +1,833 @@
+{
+  "discord.py": "2.5.2",
+  "about": "Events discord.py dispatches, the arguments each handler gets (before the bot) and the intents it needs (any one of them). Used by core/EventLoader.py and the CLI's generate-event / list-events.",
+  "events": {
+    "app_command_completion": {
+      "args": [
+        "interaction",
+        "command"
+      ]
+    },
+    "audit_log_entry_create": {
+      "args": [
+        "entry"
+      ],
+      "intents": [
+        "moderation"
+      ],
+      "note": "The bot also needs the View Audit Log permission."
+    },
+    "automod_action": {
+      "args": [
+        "execution"
+      ],
+      "intents": [
+        "auto_moderation_execution"
+      ]
+    },
+    "automod_rule_create": {
+      "args": [
+        "rule"
+      ],
+      "intents": [
+        "auto_moderation_configuration"
+      ]
+    },
+    "automod_rule_delete": {
+      "args": [
+        "rule"
+      ],
+      "intents": [
+        "auto_moderation_configuration"
+      ]
+    },
+    "automod_rule_update": {
+      "args": [
+        "rule"
+      ],
+      "intents": [
+        "auto_moderation_configuration"
+      ]
+    },
+    "bulk_message_delete": {
+      "args": [
+        "messages"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ]
+    },
+    "command": {
+      "args": [
+        "ctx"
+      ]
+    },
+    "command_completion": {
+      "args": [
+        "ctx"
+      ]
+    },
+    "command_error": {
+      "args": [
+        "ctx",
+        "error"
+      ],
+      "note": "The core already replies to command errors; this runs as well."
+    },
+    "connect": {
+      "args": []
+    },
+    "disconnect": {
+      "args": []
+    },
+    "entitlement_create": {
+      "args": [
+        "entitlement"
+      ]
+    },
+    "entitlement_delete": {
+      "args": [
+        "entitlement"
+      ]
+    },
+    "entitlement_update": {
+      "args": [
+        "entitlement"
+      ]
+    },
+    "guild_available": {
+      "args": [
+        "guild"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_channel_create": {
+      "args": [
+        "channel"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_channel_delete": {
+      "args": [
+        "channel"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_channel_pins_update": {
+      "args": [
+        "channel",
+        "last_pin"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_channel_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_emojis_update": {
+      "args": [
+        "guild",
+        "before",
+        "after"
+      ],
+      "intents": [
+        "expressions"
+      ]
+    },
+    "guild_integrations_update": {
+      "args": [
+        "guild"
+      ],
+      "intents": [
+        "integrations"
+      ]
+    },
+    "guild_join": {
+      "args": [
+        "guild"
+      ],
+      "intents": [
+        "guilds"
+      ],
+      "handled_by_core": true
+    },
+    "guild_remove": {
+      "args": [
+        "guild"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_role_create": {
+      "args": [
+        "role"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_role_delete": {
+      "args": [
+        "role"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_role_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_stickers_update": {
+      "args": [
+        "guild",
+        "before",
+        "after"
+      ],
+      "intents": [
+        "expressions"
+      ]
+    },
+    "guild_unavailable": {
+      "args": [
+        "guild"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "guild_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "integration_create": {
+      "args": [
+        "integration"
+      ],
+      "intents": [
+        "integrations"
+      ]
+    },
+    "integration_update": {
+      "args": [
+        "integration"
+      ],
+      "intents": [
+        "integrations"
+      ]
+    },
+    "interaction": {
+      "args": [
+        "interaction"
+      ],
+      "note": "Runs for every interaction, slash commands included."
+    },
+    "invite_create": {
+      "args": [
+        "invite"
+      ],
+      "intents": [
+        "invites"
+      ]
+    },
+    "invite_delete": {
+      "args": [
+        "invite"
+      ],
+      "intents": [
+        "invites"
+      ]
+    },
+    "member_ban": {
+      "args": [
+        "guild",
+        "member",
+        "ban_reason"
+      ],
+      "intents": [
+        "moderation"
+      ],
+      "note": "Handled by the core: it also passes the ban reason.",
+      "handled_by_core": true
+    },
+    "member_join": {
+      "args": [
+        "member"
+      ],
+      "intents": [
+        "members"
+      ],
+      "handled_by_core": true
+    },
+    "member_remove": {
+      "args": [
+        "member"
+      ],
+      "intents": [
+        "members"
+      ],
+      "handled_by_core": true
+    },
+    "member_unban": {
+      "args": [
+        "guild",
+        "member"
+      ],
+      "intents": [
+        "moderation"
+      ],
+      "handled_by_core": true
+    },
+    "member_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "message": {
+      "args": [
+        "message"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ],
+      "note": "Handled by the core: runs for non-command messages from users, in servers.",
+      "handled_by_core": true
+    },
+    "message_delete": {
+      "args": [
+        "message"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ],
+      "handled_by_core": true
+    },
+    "message_edit": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ],
+      "handled_by_core": true
+    },
+    "poll_vote_add": {
+      "args": [
+        "user",
+        "answer"
+      ],
+      "intents": [
+        "guild_polls",
+        "dm_polls"
+      ]
+    },
+    "poll_vote_remove": {
+      "args": [
+        "user",
+        "answer"
+      ],
+      "intents": [
+        "guild_polls",
+        "dm_polls"
+      ]
+    },
+    "presence_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "presences"
+      ],
+      "note": "Also needs SERVER_MEMBERS. High volume: runs very often on busy servers."
+    },
+    "private_channel_pins_update": {
+      "args": [
+        "channel",
+        "last_pin"
+      ],
+      "intents": [
+        "dm_messages"
+      ]
+    },
+    "private_channel_update": {
+      "args": [
+        "before",
+        "after"
+      ]
+    },
+    "raw_app_command_permissions_update": {
+      "args": [
+        "payload"
+      ]
+    },
+    "raw_bulk_message_delete": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ]
+    },
+    "raw_integration_delete": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "integrations"
+      ]
+    },
+    "raw_member_remove": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "raw_message_delete": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ]
+    },
+    "raw_message_edit": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_messages",
+        "dm_messages"
+      ]
+    },
+    "raw_poll_vote_add": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_polls",
+        "dm_polls"
+      ]
+    },
+    "raw_poll_vote_remove": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_polls",
+        "dm_polls"
+      ]
+    },
+    "raw_presence_update": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "presences"
+      ],
+      "note": "High volume: runs very often on busy servers."
+    },
+    "raw_reaction_add": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "raw_reaction_clear": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "raw_reaction_clear_emoji": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "raw_reaction_remove": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "raw_thread_delete": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "raw_thread_member_remove": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "raw_thread_update": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "raw_typing": {
+      "args": [
+        "payload"
+      ],
+      "intents": [
+        "guild_typing",
+        "dm_typing"
+      ],
+      "note": "High volume: runs very often on busy servers."
+    },
+    "reaction_add": {
+      "args": [
+        "reaction",
+        "user"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "reaction_clear": {
+      "args": [
+        "message",
+        "reactions"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "reaction_clear_emoji": {
+      "args": [
+        "reaction"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "reaction_remove": {
+      "args": [
+        "reaction",
+        "user"
+      ],
+      "intents": [
+        "guild_reactions",
+        "dm_reactions"
+      ]
+    },
+    "ready": {
+      "args": []
+    },
+    "resumed": {
+      "args": []
+    },
+    "scheduled_event_create": {
+      "args": [
+        "event"
+      ],
+      "intents": [
+        "guild_scheduled_events"
+      ]
+    },
+    "scheduled_event_delete": {
+      "args": [
+        "event"
+      ],
+      "intents": [
+        "guild_scheduled_events"
+      ]
+    },
+    "scheduled_event_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guild_scheduled_events"
+      ]
+    },
+    "scheduled_event_user_add": {
+      "args": [
+        "event",
+        "user"
+      ],
+      "intents": [
+        "guild_scheduled_events"
+      ]
+    },
+    "scheduled_event_user_remove": {
+      "args": [
+        "event",
+        "user"
+      ],
+      "intents": [
+        "guild_scheduled_events"
+      ]
+    },
+    "shard_connect": {
+      "args": [
+        "shard_id"
+      ]
+    },
+    "shard_disconnect": {
+      "args": [
+        "shard_id"
+      ]
+    },
+    "shard_ready": {
+      "args": [
+        "shard_id"
+      ]
+    },
+    "shard_resumed": {
+      "args": [
+        "shard_id"
+      ]
+    },
+    "socket_event_type": {
+      "args": [
+        "event_type"
+      ],
+      "note": "Needs enable_debug_events=True on the client. High volume: runs very often on busy servers."
+    },
+    "socket_raw_receive": {
+      "args": [
+        "msg"
+      ],
+      "note": "Needs enable_debug_events=True on the client. High volume: runs very often on busy servers."
+    },
+    "socket_raw_send": {
+      "args": [
+        "payload"
+      ],
+      "note": "Needs enable_debug_events=True on the client. High volume: runs very often on busy servers."
+    },
+    "soundboard_sound_create": {
+      "args": [
+        "sound"
+      ],
+      "intents": [
+        "expressions"
+      ]
+    },
+    "soundboard_sound_delete": {
+      "args": [
+        "sound"
+      ],
+      "intents": [
+        "expressions"
+      ]
+    },
+    "soundboard_sound_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "expressions"
+      ]
+    },
+    "stage_instance_create": {
+      "args": [
+        "stage_instance"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "stage_instance_delete": {
+      "args": [
+        "stage_instance"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "stage_instance_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "subscription_create": {
+      "args": [
+        "subscription"
+      ]
+    },
+    "subscription_delete": {
+      "args": [
+        "subscription"
+      ]
+    },
+    "subscription_update": {
+      "args": [
+        "subscription"
+      ]
+    },
+    "thread_create": {
+      "args": [
+        "thread"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "thread_delete": {
+      "args": [
+        "thread"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "thread_join": {
+      "args": [
+        "thread"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "thread_member_join": {
+      "args": [
+        "member"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "thread_member_remove": {
+      "args": [
+        "member"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "thread_remove": {
+      "args": [
+        "thread"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "thread_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "guilds"
+      ]
+    },
+    "typing": {
+      "args": [
+        "channel",
+        "user",
+        "when"
+      ],
+      "intents": [
+        "guild_typing",
+        "dm_typing"
+      ],
+      "note": "High volume: runs very often on busy servers."
+    },
+    "user_update": {
+      "args": [
+        "before",
+        "after"
+      ],
+      "intents": [
+        "members"
+      ]
+    },
+    "voice_channel_effect": {
+      "args": [
+        "effect"
+      ],
+      "intents": [
+        "voice_states"
+      ]
+    },
+    "voice_state_update": {
+      "args": [
+        "member",
+        "before",
+        "after"
+      ],
+      "intents": [
+        "voice_states"
+      ]
+    },
+    "webhooks_update": {
+      "args": [
+        "channel"
+      ],
+      "intents": [
+        "webhooks"
+      ]
+    }
+  }
+}
