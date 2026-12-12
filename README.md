@@ -341,64 +341,45 @@ The examples use `./cli_linux`; swap in your OS's binary. Run it from anywhere i
 
 The binaries are built from the separate `nadeshot-cli` Go project (`../nadeshot-cli`, `build.ps1` or `make`). The old Python version is still at `bin/console` (`python bin/console ...`, generate commands only).
 
-### Command Generation
+The CLI is grouped like its `--help`: **Commands**, **Middlewares**, **Tasks**. Each `delete-*` asks first (`--yes` / `-y` skips the question).
 
-Generate a new command:
+### Commands
+
 ```bash
 ./cli_linux generate-command my-command-name
-./cli_linux generate-command admin/ban-user !
-./cli_linux generate-command admin/ban-user --prefix !
+./cli_linux generate-command admin/ban-user !            # or --prefix !
+./cli_linux list-commands                                # syntax, slash or not, file and middlewares per command
+./cli_linux delete-command admin/ban-user                # one subcommand; an emptied group is removed too
+./cli_linux delete-command admin                         # the whole group and its files
+./cli_linux delete-command ping                          # a single command
 ```
 
-**Arguments:**
-- `name`: Command name (supports nested paths with `/`)
-- `prefix` (or `--prefix`): Command prefix (default: `/`, also: `!`, `.`, `?`, `>`)
+- `generate-command <name> [prefix]`: `name` supports nested paths with `/`; `prefix` defaults to `/` (also `!`, `.`, `?`, `>`).
+- `list-commands`: groups get their own row with their middlewares (they run for every command in the group). Middlewares whose file is missing from `middlewares/` are marked `(missing)`.
 
-### Task Generation
+### Middlewares
 
-Generate a new scheduled task:
 ```bash
-./cli_linux generate-task my-task-name
-./cli_linux generate-task daily-cleanup
-```
-
-### Middleware Generation
-
-Generate before/after middleware (`kind` defaults to `before`):
-```bash
-./cli_linux generate-middleware rate-limiter before
+./cli_linux generate-middleware rate-limiter before      # kind defaults to before
 ./cli_linux generate-middleware audit-log after
+./cli_linux list-middlewares                             # kind, file and the commands/groups using each one
+./cli_linux delete-middleware rate-limiter               # middlewares/before_rate_limiter.py + every reference
+                                                         # in config/commands.json "middlewares" lists
 ```
 
-### Listing Commands
+`list-middlewares` also shows names that `config/commands.json` references but that have no file, as `(missing)`.
+
+### Tasks
 
 ```bash
-./cli_linux list-commands   # syntax, slash or not, file and middlewares per command
-```
-
-Groups get their own row with their middlewares (they run for every command in the group). Middlewares whose file is missing from `middlewares/` are marked `(missing)`.
-
-### Managing Tasks
-
-```bash
-./cli_linux list-tasks                   # every task, enabled or not, and its interval
-./cli_linux enable-task sync-members     # name: SyncMembers, sync-members or sync_members.py
+./cli_linux generate-task daily-cleanup                  # tasks/daily_cleanup.py, class DailyCleanup
+./cli_linux list-tasks                                   # every task, enabled or not, and its interval
+./cli_linux enable-task sync-members                     # name: SyncMembers, sync-members or sync_members.py
 ./cli_linux disable-task --all
+./cli_linux delete-task daily-cleanup                    # entry in config/tasks.json + tasks/daily_cleanup.py
 ```
 
-Only `"enabled"` changes. The bot also writes `config/tasks.json` (`last_ran_at`), so switch tasks while it's stopped and restart it.
-
-### Deleting
-
-Each delete asks first (`--yes` / `-y` skips the question):
-```bash
-./cli_linux delete-task daily-cleanup        # entry in config/tasks.json + tasks/daily_cleanup.py
-./cli_linux delete-command admin/ban-user    # one subcommand; an emptied group is removed too
-./cli_linux delete-command admin             # the whole group and its files
-./cli_linux delete-command ping              # a single command
-./cli_linux delete-middleware rate-limiter   # middlewares/before_rate_limiter.py + every reference
-                                             # in config/commands.json "middlewares" lists
-```
+`enable-task` / `disable-task` only change `"enabled"`. The bot also writes `config/tasks.json` (`last_ran_at`), so switch tasks while it's stopped and restart it.
 
 ### Generated Files
 
