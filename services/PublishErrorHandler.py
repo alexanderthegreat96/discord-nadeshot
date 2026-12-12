@@ -1,21 +1,17 @@
 from typing import Optional
-
 from discord.ext import commands
 
-from core.Config import Config
 from core.Logger import Logger
-from models.BotError import BotError
-from services.PublishLog import PublishLog
 from utils.message_wrapper import MessageWrapper
-
 
 class PublishErrorHandler:
     """
-    ISAC v2: publishes errors to the Redis log queue and stores them in the
-    BotError table.
+    Dispatches exception metadata to external storage or monitoring services.
 
-    Ported from the ISAC bot's customised core/ErrorHandler.py. The core
-    ErrorHandler already writes the error and traceback to the local logger.
+    This class serves as a dedicated extension point for the `core/ErrorHandler`.
+    By isolating error-reporting logic here, the main error handler remains
+    focused on user-facing feedback while this class manages persistence
+    (e.g., Database logging, Sentry, or Webhook alerts).
     """
 
     def __init__(
@@ -26,40 +22,36 @@ class PublishErrorHandler:
         logger: Logger,
         message_wrapper: MessageWrapper | None = None,
     ) -> None:
+        """
+        Initializes the error publisher with crash data and context.
+
+        Args:
+            context (commands.Context | None): The context in which the error
+                occurred. May be None if the error was outside a command.
+            error (str): A string representation or short summary of the exception.
+            traceback (str): The full stack trace for debugging purposes.
+            logger (Logger): Internal logger for recording the reporting
+                process itself.
+            message_wrapper (MessageWrapper | None): Optional utility for
+                sending error reports back to Discord channels.
+        """
         self.context: Optional[commands.Context] = context
         self.error: str = error
         self.traceback: str = traceback
         self.logger: Logger = logger
         self.message_wrapper: Optional[MessageWrapper] = message_wrapper
 
-        message = getattr(context, "message", None)
-        self.message_content: Optional[str] = getattr(message, "content", None)
-        self.publish_log: PublishLog = PublishLog()
-        self.config: Config = Config()
-
     def main(self) -> None:
-        # Publish to queue
-        self.publish_log.publish_to_queue(f"[ErrorHandler] {self.error}")
-        self.publish_log.publish_to_queue(
-            f"[ErrorHandler] Traceback:\n{self.traceback}"
-        )
+        """
+        Executes the error publication logic.
 
-        # Save to DB if possible
-        if self.message_wrapper:
-            try:
-                BotError.create(
-                    {
-                        "bot_variant": self.config.env().get("BOT_VARIANT"),
-                        "discord_user_id": self.message_wrapper.get_author_id() or 0,
-                        "discord_server_id": self.message_wrapper.get_guild_id() or 0,
-                        "channel_id": self.message_wrapper.get_channel_id() or 0,
-                        "channel_name": self.message_wrapper.get_channel_name() or None,
-                        "message": self.message_content or "",
-                        "error": self.error,
-                        "traceback": self.traceback,
-                    }
-                )
-            except Exception as e:
-                db_error = f"[ErrorHandler] Failed to save BotError: {e}"
-                self.logger.error(db_error)
-                self.publish_log.publish_to_queue(db_error)
+        Use this method to route the traceback and error details to your
+        chosen destination.
+
+        Example Implementations:
+            - self.db.execute("INSERT INTO error_logs ...", (self.error, self.traceback))
+            - self.external_service.send_alert(f"Critical Error: {self.error}")
+            - self.logger.error(f"Remote log failed: {self.error}")
+        """
+        # Implementation logic goes here (e.g., Database insertion, API calls)
+        pass

@@ -1,19 +1,14 @@
-import json
-
 from discord.ext import commands
-
 from core.Logger import Logger
-from models.CommandLog import CommandLog
 from utils.message_wrapper import MessageWrapper
-
 
 class PublishCommandLogger:
     """
-    ISAC v2: stores every executed command in the CommandLog table.
+    Handles the external publication of command execution metadata.
 
-    Ported from the ISAC bot's customised core/CommandLogger.py. For slash
-    commands the message content is the equivalent typed command
-    (e.g. "/dth kill bob"), set by the core before logging.
+    This class serves as a decoupled extension point for `core/CommandLogger`.
+    It is designed to forward execution logs to persistent storage (Databases),
+    message brokers (RabbitMQ/Redis), or external analytics services.
     """
 
     def __init__(
@@ -24,6 +19,19 @@ class PublishCommandLogger:
         message_wrapper: MessageWrapper | None = None,
         bot_variant: str = "default-bot-variant",
     ) -> None:
+        """
+        Initializes the publisher with execution context and metadata.
+
+        Args:
+            logger (Logger): Internal bot logging instance for local errors.
+            context (commands.Context): The Discord command invocation context.
+            command_data (dict | None): Dictionary containing command names,
+                arguments, and execution status.
+            message_wrapper (MessageWrapper | None): Utility for formatted
+                Discord output, if required.
+            bot_variant (str): Identifier for the specific bot instance
+                (e.g., 'alpha', 'production').
+        """
         self.logger: Logger = logger
         self.context: commands.Context = context
         self.command_data: dict | None = command_data
@@ -31,13 +39,16 @@ class PublishCommandLogger:
         self.bot_variant: str = bot_variant
 
     def main(self) -> None:
-        message_wrapper = self.message_wrapper or MessageWrapper(self.context.message)
-        CommandLog.create(
-            {
-                "bot_variant": self.bot_variant,
-                "discord_user_id": message_wrapper.get_author_id() or 0,
-                "discord_server_id": message_wrapper.get_guild_id() or 0,
-                "message": message_wrapper.get_content() or "No content",
-                "command_data": json.dumps(self.command_data),
-            }
-        )
+        """
+        Executes the publication logic.
+
+        Implement custom logic here to dispatch `self.command_data` to
+        your chosen destination.
+
+        Example Implementations:
+            - self.db.insert_log(self.command_data)
+            - requests.post(WEBHOOK_URL, json=self.command_data)
+            - self.logger.info(f"Command executed in {self.bot_variant}")
+        """
+        # Implementation logic goes here
+        pass
